@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Rounded square app icon clip -->
+    <clipPath id="icon-clip">
+      <rect x="0" y="0" width="512" height="512" rx="112" ry="112"/>
+    </clipPath>
+
+    <!-- Left half clip (A) -->
+    <clipPath id="left-half">
+      <rect x="0" y="0" width="256" height="512"/>
+    </clipPath>
+
+    <!-- Right half clip (B) -->
+    <clipPath id="right-half">
+      <rect x="256" y="0" width="256" height="512"/>
+    </clipPath>
+
+    <!-- Exact left-half studio daylight gradient (foto_01) -->
+    <linearGradient id="bg-left" x1="0" y1="0" x2="256" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#EBDCC3"/>
+      <stop offset="50%" stop-color="#B7BAB4"/>
+      <stop offset="100%" stop-color="#8198A4"/>
+    </linearGradient>
+
+    <!-- Exact right-half moody dusk gradient (foto_02) -->
+    <linearGradient id="bg-right" x1="256" y1="0" x2="512" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8E6A57"/>
+      <stop offset="50%" stop-color="#5B504F"/>
+      <stop offset="100%" stop-color="#283746"/>
+    </linearGradient>
+
+    <!-- Subtle inner top-to-bottom rim highlight -->
+    <linearGradient id="rim-highlight" x1="0" y1="0" x2="0" y2="512" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04"/>
+    </linearGradient>
+  </defs>
+
+  <g clip-path="url(#icon-clip)">
+    <!-- Split backgrounds -->
+    <rect x="0" y="0" width="256.5" height="512" fill="url(#bg-left)"/>
+    <rect x="256" y="0" width="256" height="512" fill="url(#bg-right)"/>
+
+    <!-- Outer split circle: white (left) / amber (right) -->
+    <circle cx="256" cy="256" r="144" fill="#FFFFFF" clip-path="url(#left-half)"/>
+    <circle cx="256" cy="256" r="144" fill="#FF8C00" clip-path="url(#right-half)"/>
+
+    <!-- Inner negative split circle: amber (left) / white (right) -->
+    <circle cx="256" cy="256" r="46" fill="#FF8C00" clip-path="url(#left-half)"/>
+    <circle cx="256" cy="256" r="46" fill="#FFFFFF" clip-path="url(#right-half)"/>
+
+    <!-- Crisp vertical split divider on the background (stops cleanly at the outer circle edge) -->
+    <line x1="256" y1="0" x2="256" y2="112" stroke="#000000" stroke-opacity="0.18" stroke-width="5"/>
+    <line x1="256" y1="400" x2="256" y2="512" stroke="#000000" stroke-opacity="0.18" stroke-width="5"/>
+    <line x1="256" y1="0" x2="256" y2="112" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="2.5"/>
+    <line x1="256" y1="400" x2="256" y2="512" stroke="#FFFFFF" stroke-opacity="0.92" stroke-width="2.5"/>
+
+    <!-- Subtle inner border bevel -->
+    <rect x="1.5" y="1.5" width="509" height="509" rx="110.5" ry="110.5" fill="none" stroke="url(#rim-highlight)" stroke-width="3"/>
+  </g>
+</svg>
