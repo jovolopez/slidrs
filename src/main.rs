@@ -27,11 +27,10 @@ fn main() -> eframe::Result<()> {
 
     if saved_config.remember_window {
         viewport = viewport.with_inner_size([saved_config.window_width, saved_config.window_height]);
-        if let (Some(x), Some(y)) = (saved_config.window_x, saved_config.window_y) {
-            if is_position_on_virtual_screen(x, y, saved_config.window_width, saved_config.window_height) {
+        if let (Some(x), Some(y)) = (saved_config.window_x, saved_config.window_y)
+            && is_position_on_virtual_screen(x, y, saved_config.window_width, saved_config.window_height) {
                 viewport = viewport.with_position([x, y]);
             }
-        }
         if saved_config.window_maximized {
             viewport = viewport.with_maximized(true);
         }
@@ -98,8 +97,8 @@ fn apply_windows_titlebar_color(cc: &eframe::CreationContext<'_>) {
         ) -> i32;
     }
 
-    if let Ok(handle) = cc.window_handle() {
-        if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+    if let Ok(handle) = cc.window_handle()
+        && let RawWindowHandle::Win32(win32) = handle.as_raw() {
             let hwnd = win32.hwnd.get() as *mut c_void;
             const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
             const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
@@ -132,7 +131,6 @@ fn apply_windows_titlebar_color(cc: &eframe::CreationContext<'_>) {
                 );
             }
         }
-    }
 }
 
 #[cfg(not(target_os = "windows"))]

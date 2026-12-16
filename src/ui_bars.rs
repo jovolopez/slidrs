@@ -32,7 +32,7 @@ impl ComparatorApp {
         let screen = ctx.screen_rect();
         let bar_h = 38.0_f32;
         let left_x = if self.show_sidebar {
-            screen.min.x + self.sidebar_width
+            screen.min.x + self.live_sidebar_width
         } else {
             screen.min.x
         };
@@ -593,7 +593,7 @@ impl ComparatorApp {
                     let drag_right_x = if actions_left_x.is_finite() {
                         (actions_left_x - 4.0).max(screen.min.x)
                     } else {
-                        screen.min.x + self.sidebar_width
+                        screen.min.x + self.live_sidebar_width
                     };
                     if drag_right_x > screen.min.x + 8.0 {
                         let drag_left_x = if is_maximized {
@@ -621,7 +621,7 @@ impl ComparatorApp {
                     if is_maximized {
                         let sidebar_top_strip = Rect::from_min_max(
                             pos2(drag_right_x, screen.min.y),
-                            pos2(screen.min.x + self.sidebar_width, screen.min.y + 6.0),
+                            pos2(screen.min.x + self.live_sidebar_width, screen.min.y + 6.0),
                         );
                         if sidebar_top_strip.width() > 2.0 {
                             let strip_resp = ui.interact(
@@ -848,10 +848,14 @@ impl ComparatorApp {
                 }
             });
 
-        // Keep sidebar_width in sync immediately (including during drag-resize)
+        // Keep live_sidebar_width in sync every frame (including mini-window compaction),
+        // and only persist sidebar_width when the window isn't temporarily squishing it.
         let panel_rect = panel_resp.response.rect;
         if (140.0..=500.0).contains(&panel_rect.width()) {
-            self.sidebar_width = panel_rect.width();
+            self.live_sidebar_width = panel_rect.width();
+            if screen_w >= 540.0 && (220.0..=500.0).contains(&panel_rect.width()) {
+                self.sidebar_width = panel_rect.width();
+            }
         }
 
         // Seamless right-edge separator: starts at the exact bottom edge of the top bar
@@ -960,9 +964,9 @@ impl ComparatorApp {
                 max_name_chars,
             );
 
-            if show_res_badge {
-                if let (Some(a), Some(b)) = (&self.slot_a.loaded, &self.slot_b.loaded) {
-                    if a.original_size != b.original_size {
+            if show_res_badge
+                && let (Some(a), Some(b)) = (&self.slot_a.loaded, &self.slot_b.loaded)
+                    && a.original_size != b.original_size {
                         egui::Frame::new()
                             .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 28))
                             .stroke(stroke(
@@ -979,8 +983,6 @@ impl ComparatorApp {
                                 );
                             });
                     }
-                }
-            }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(err) = &self.status_error {

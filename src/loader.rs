@@ -106,7 +106,7 @@ impl ImageLoader {
                             }
                         }
 
-                        for req in latest_a.into_iter().chain(latest_b.into_iter()) {
+                        for req in latest_a.into_iter().chain(latest_b) {
                             let current_gen = match req.slot {
                                 Slot::A => full_gen_a.load(AtomicOrdering::Relaxed),
                                 Slot::B => full_gen_b.load(AtomicOrdering::Relaxed),
@@ -314,13 +314,12 @@ fn percent_decode_simple(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+        if bytes[i] == b'%' && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
                 out.push((hi << 4) | lo);
                 i += 3;
                 continue;
             }
-        }
         out.push(bytes[i]);
         i += 1;
     }

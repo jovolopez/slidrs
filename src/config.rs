@@ -131,11 +131,10 @@ impl AppConfig {
         }
 
         out.push_str(&format!("remember_folders={}\n", self.remember_folders));
-        if let Some(dir) = &self.last_dialog_dir {
-            if let Some(s) = dir.to_str() {
+        if let Some(dir) = &self.last_dialog_dir
+            && let Some(s) = dir.to_str() {
                 out.push_str(&format!("last_dialog_dir={}\n", s));
             }
-        }
         if self.remember_folders {
             for folder in &self.saved_folders {
                 if let Some(s) = folder.to_str() {
@@ -146,16 +145,14 @@ impl AppConfig {
 
         out.push_str(&format!("remember_images={}\n", self.remember_images));
         if self.remember_images {
-            if let Some(p) = &self.saved_slot_a {
-                if let Some(s) = p.to_str() {
+            if let Some(p) = &self.saved_slot_a
+                && let Some(s) = p.to_str() {
                     out.push_str(&format!("slot_a={}\n", s));
                 }
-            }
-            if let Some(p) = &self.saved_slot_b {
-                if let Some(s) = p.to_str() {
+            if let Some(p) = &self.saved_slot_b
+                && let Some(s) = p.to_str() {
                     out.push_str(&format!("slot_b={}\n", s));
                 }
-            }
         }
         out
     }
@@ -200,32 +197,28 @@ impl AppConfig {
                     }
                 }
                 "window_width" => {
-                    if let Ok(v) = val.parse::<f32>() {
-                        if v.is_finite() {
+                    if let Ok(v) = val.parse::<f32>()
+                        && v.is_finite() {
                             cfg.window_width = v.clamp(320.0, 7680.0);
                         }
-                    }
                 }
                 "window_height" => {
-                    if let Ok(v) = val.parse::<f32>() {
-                        if v.is_finite() {
+                    if let Ok(v) = val.parse::<f32>()
+                        && v.is_finite() {
                             cfg.window_height = v.clamp(240.0, 4320.0);
                         }
-                    }
                 }
                 "window_x" => {
-                    if let Ok(v) = val.parse::<f32>() {
-                        if v.is_finite() {
+                    if let Ok(v) = val.parse::<f32>()
+                        && v.is_finite() {
                             cfg.window_x = Some(v);
                         }
-                    }
                 }
                 "window_y" => {
-                    if let Ok(v) = val.parse::<f32>() {
-                        if v.is_finite() {
+                    if let Ok(v) = val.parse::<f32>()
+                        && v.is_finite() {
                             cfg.window_y = Some(v);
                         }
-                    }
                 }
                 "window_maximized" => {
                     if let Ok(b) = val.parse::<bool>() {
@@ -233,11 +226,10 @@ impl AppConfig {
                     }
                 }
                 "sidebar_width" => {
-                    if let Ok(v) = val.parse::<f32>() {
-                        if v.is_finite() {
+                    if let Ok(v) = val.parse::<f32>()
+                        && v.is_finite() {
                             cfg.sidebar_width = v.clamp(220.0, 500.0);
                         }
-                    }
                 }
                 "remember_folders" => {
                     if let Ok(b) = val.parse::<bool>() {
@@ -274,27 +266,28 @@ mod tests {
 
     #[test]
     fn round_trip_config_with_window_and_folders() {
-        let mut cfg = AppConfig::default();
-        cfg.auto_hide_bars = true;
-        cfg.show_sidebar = false;
-        cfg.show_labels = true;
-        cfg.split_axis = SavedSplitAxis::Vertical;
-        cfg.remember_window = true;
-        cfg.window_width = 1480.0;
-        cfg.window_height = 920.0;
-        cfg.window_x = Some(120.0);
-        cfg.window_y = Some(80.0);
-        cfg.window_maximized = true;
-        cfg.sidebar_width = 340.0;
-        cfg.remember_folders = true;
-        cfg.saved_folders = vec![
-            PathBuf::from(r"C:\Users\demo\Fotos 1"),
-            PathBuf::from(r"D:\Renders\Proyecto=A"),
-        ];
-        cfg.last_dialog_dir = Some(PathBuf::from(r"C:\Users\demo\Fotos 1"));
-        cfg.remember_images = true;
-        cfg.saved_slot_a = Some(PathBuf::from(r"C:\Users\demo\Fotos 1\img_a.png"));
-        cfg.saved_slot_b = Some(PathBuf::from(r"D:\Renders\Proyecto=A\img_b.webp"));
+        let cfg = AppConfig {
+            auto_hide_bars: true,
+            show_sidebar: false,
+            show_labels: true,
+            split_axis: SavedSplitAxis::Vertical,
+            remember_window: true,
+            window_width: 1480.0,
+            window_height: 920.0,
+            window_x: Some(120.0),
+            window_y: Some(80.0),
+            window_maximized: true,
+            sidebar_width: 340.0,
+            remember_folders: true,
+            saved_folders: vec![
+                PathBuf::from(r"C:\Users\demo\Fotos 1"),
+                PathBuf::from(r"D:\Renders\Proyecto=A"),
+            ],
+            last_dialog_dir: Some(PathBuf::from(r"C:\Users\demo\Fotos 1")),
+            remember_images: true,
+            saved_slot_a: Some(PathBuf::from(r"C:\Users\demo\Fotos 1\img_a.png")),
+            saved_slot_b: Some(PathBuf::from(r"D:\Renders\Proyecto=A\img_b.webp")),
+        };
 
         let text = cfg.serialize();
         let parsed = AppConfig::parse(&text);
@@ -303,14 +296,16 @@ mod tests {
 
     #[test]
     fn disabled_remember_flags_omit_window_and_folders() {
-        let mut cfg = AppConfig::default();
-        cfg.remember_window = false;
-        cfg.window_width = 1600.0;
-        cfg.remember_folders = false;
-        cfg.saved_folders = vec![PathBuf::from(r"C:\ShouldNotSave")];
-        cfg.remember_images = false;
-        cfg.saved_slot_a = Some(PathBuf::from(r"C:\ShouldNotSave\a.png"));
-        cfg.saved_slot_b = Some(PathBuf::from(r"C:\ShouldNotSave\b.png"));
+        let cfg = AppConfig {
+            remember_window: false,
+            window_width: 1600.0,
+            remember_folders: false,
+            saved_folders: vec![PathBuf::from(r"C:\ShouldNotSave")],
+            remember_images: false,
+            saved_slot_a: Some(PathBuf::from(r"C:\ShouldNotSave\a.png")),
+            saved_slot_b: Some(PathBuf::from(r"C:\ShouldNotSave\b.png")),
+            ..Default::default()
+        };
 
         let text = cfg.serialize();
         assert!(!text.contains("window_width="));

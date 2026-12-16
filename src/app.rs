@@ -126,6 +126,7 @@ pub struct ComparatorApp {
     pub(crate) saved_window_pos: Option<Pos2>,
     pub(crate) saved_window_maximized: bool,
     pub(crate) sidebar_width: f32,
+    pub(crate) live_sidebar_width: f32,
     pub(crate) was_maximized_before_fs: bool,
     pub(crate) fs_transition: FullscreenTransition,
     pub(crate) status_error: Option<String>,
@@ -153,6 +154,11 @@ impl ComparatorApp {
             SavedSplitAxis::Vertical => SplitAxis::VerticalSwipe,
         };
 
+        let initial_sidebar_w = if cfg.remember_window {
+            cfg.sidebar_width
+        } else {
+            282.0
+        };
         let mut app = Self {
             loader,
             folders: Vec::new(),
@@ -191,11 +197,8 @@ impl ComparatorApp {
             saved_window_size: vec2(cfg.window_width, cfg.window_height),
             saved_window_pos,
             saved_window_maximized: cfg.window_maximized,
-            sidebar_width: if cfg.remember_window {
-                cfg.sidebar_width
-            } else {
-                282.0
-            },
+            sidebar_width: initial_sidebar_w,
+            live_sidebar_width: initial_sidebar_w,
             was_maximized_before_fs: false,
             fs_transition: FullscreenTransition::None,
             status_error: None,
@@ -213,18 +216,16 @@ impl ComparatorApp {
             }
             let mut restored_any_image = false;
             if app.remember_images {
-                if let Some(path_a) = saved_slot_a {
-                    if path_a.is_file() {
+                if let Some(path_a) = saved_slot_a
+                    && path_a.is_file() {
                         app.assign_slot(Slot::A, path_a);
                         restored_any_image = true;
                     }
-                }
-                if let Some(path_b) = saved_slot_b {
-                    if path_b.is_file() {
+                if let Some(path_b) = saved_slot_b
+                    && path_b.is_file() {
                         app.assign_slot(Slot::B, path_b);
                         restored_any_image = true;
                     }
-                }
             }
             if !restored_any_image && !app.library.is_empty() {
                 app.auto_fill_empty_slots();
@@ -288,26 +289,16 @@ impl ComparatorApp {
         if !is_fs {
             self.saved_window_maximized = is_max;
             if !is_max {
-                if let Some(ir) = inner_rect {
-                    if ir.width() >= 320.0 && ir.height() >= 240.0 {
+                if let Some(ir) = inner_rect
+                    && ir.width() >= 320.0 && ir.height() >= 240.0 {
                         self.saved_window_size = ir.size();
                     }
-                }
                 if let Some(or) = outer_rect {
                     self.saved_window_pos = Some(or.min);
                 }
             }
         } else {
             self.saved_window_maximized = self.was_maximized_before_fs;
-        }
-
-        if self.show_sidebar {
-            if let Some(w) = ctx.memory(|m| m.area_rect(Id::new("library_panel")).map(|r| r.width()))
-            {
-                if (220.0..=500.0).contains(&w) {
-                    self.sidebar_width = w;
-                }
-            }
         }
     }
 
@@ -382,10 +373,8 @@ impl ComparatorApp {
         self.last_dialog_dir = Some(folder.clone());
 
         // Preserve any already-decoded thumbnails for paths in this folder
-        let mut preserved_thumbs: HashMap<
-            PathBuf,
-            (Option<TextureHandle>, Option<(u32, u32)>, bool),
-        > = HashMap::new();
+        type PreservedThumb = (Option<TextureHandle>, Option<(u32, u32)>, bool);
+        let mut preserved_thumbs: HashMap<PathBuf, PreservedThumb> = HashMap::new();
 
         let existing_pos = self.folders.iter().position(|f| f.key == key);
         let color_idx = if let Some(pos) = existing_pos {
@@ -496,11 +485,10 @@ impl ComparatorApp {
     }
 
     fn auto_fill_empty_slots(&mut self) {
-        if self.slot_a.selected_path.is_none() {
-            if let Some(first) = self.library.first() {
+        if self.slot_a.selected_path.is_none()
+            && let Some(first) = self.library.first() {
                 self.assign_slot(Slot::A, first.path.clone());
             }
-        }
         if self.slot_b.selected_path.is_none() {
             let a_path = self.slot_a.selected_path.as_ref();
             if let Some(second) = self
@@ -554,8 +542,8 @@ impl ComparatorApp {
 
     pub(crate) fn handle_card_double_click(&mut self, path: PathBuf) {
         // If the first click of this double-click just replaced Slot A, restore A cleanly!
-        if let Some(recent) = self.recent_a_click.take() {
-            if recent.clicked_path == path && recent.at.elapsed() <= Duration::from_millis(850) {
+        if let Some(recent) = self.recent_a_click.take()
+            && recent.clicked_path == path && recent.at.elapsed() <= Duration::from_millis(850) {
                 match (recent.prev_path, recent.prev_loaded) {
                     (Some(prev_path), Some(prev_loaded)) if prev_loaded.path == prev_path => {
                         let cancelled_gen = self.loader.cancel_full_slot(Slot::A);
@@ -573,7 +561,6 @@ impl ComparatorApp {
                     }
                 }
             }
-        }
         self.assign_slot(Slot::B, path);
     }
 
@@ -647,25 +634,23 @@ impl ComparatorApp {
                     if generation != self.thumb_gen {
                         continue;
                     }
-                    if let Some(&idx) = self.path_to_index.get(&path) {
-                        if let Some(item) = self.library.get_mut(idx) {
+                    if let Some(&idx) = self.path_to_index.get(&path)
+                        && let Some(item) = self.library.get_mut(idx) {
                             let tex_name = format!("thumb_{}_{}", generation, idx);
                             let handle = ctx.load_texture(tex_name, image, TextureOptions::LINEAR);
                             item.thumb = Some(handle);
                             item.dimensions = Some(original_size);
                             item.thumb_failed = false;
                         }
-                    }
                 }
                 WorkerEvent::ThumbnailFailed { generation, path } => {
                     if generation != self.thumb_gen {
                         continue;
                     }
-                    if let Some(&idx) = self.path_to_index.get(&path) {
-                        if let Some(item) = self.library.get_mut(idx) {
+                    if let Some(&idx) = self.path_to_index.get(&path)
+                        && let Some(item) = self.library.get_mut(idx) {
                             item.thumb_failed = true;
                         }
-                    }
                 }
                 WorkerEvent::FullImageReady {
                     slot,
@@ -699,11 +684,10 @@ impl ComparatorApp {
                     state.loading = false;
                     state.error = None;
 
-                    if let Some(&idx) = self.path_to_index.get(&path) {
-                        if let Some(item) = self.library.get_mut(idx) {
+                    if let Some(&idx) = self.path_to_index.get(&path)
+                        && let Some(item) = self.library.get_mut(idx) {
                             item.dimensions = Some(original_size);
                         }
-                    }
                 }
                 WorkerEvent::FullImageFailed {
                     slot,
@@ -1058,7 +1042,7 @@ impl eframe::App for ComparatorApp {
             let screen = ctx.screen_rect();
             let hover = ctx.input(|i| i.pointer.hover_pos());
             let sidebar_right = if self.show_sidebar {
-                screen.min.x + self.sidebar_width
+                screen.min.x + self.live_sidebar_width
             } else {
                 screen.min.x
             };

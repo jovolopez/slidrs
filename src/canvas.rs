@@ -106,33 +106,29 @@ impl ComparatorApp {
                 };
 
                 // Double-click resets slider (if on divider) or view zoom/pan (elsewhere)
-                if response.double_clicked() {
-                    if let Some(p) = pointer_pos {
+                if response.double_clicked()
+                    && let Some(p) = pointer_pos {
                         if is_near_divider(p) {
                             self.split_ratio = 0.5;
                         } else {
                             self.reset_view();
                         }
                     }
-                }
 
                 let primary_down = ui.input(|i| i.pointer.primary_down());
                 let secondary_or_middle_down =
                     ui.input(|i| i.pointer.secondary_down() || i.pointer.middle_down());
 
-                if response.drag_started_by(egui::PointerButton::Primary) {
-                    if let Some(p) = pointer_pos {
-                        if is_near_divider(p) || self.zoom <= 1.02 {
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(p) = pointer_pos
+                        && (is_near_divider(p) || self.zoom <= 1.02) {
                             self.dragging_slider = true;
                         }
-                    }
-                }
 
-                if response.clicked_by(egui::PointerButton::Primary) && self.zoom <= 1.02 {
-                    if let Some(p) = pointer_pos {
+                if response.clicked_by(egui::PointerButton::Primary) && self.zoom <= 1.02
+                    && let Some(p) = pointer_pos {
                         self.update_split_from_pos(p, slider_bounds);
                     }
-                }
 
                 if !primary_down {
                     self.dragging_slider = false;
