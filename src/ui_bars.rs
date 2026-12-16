@@ -1,4 +1,4 @@
-use crate::app::{ComparatorApp, SplitAxis};
+use crate::app::{SlidrsApp, SplitAxis};
 use crate::loader::{Slot, parse_pasted_paths};
 use crate::theme::*;
 use crate::widgets::{
@@ -13,7 +13,7 @@ use eframe::egui::{
 };
 use std::path::PathBuf;
 
-impl ComparatorApp {
+impl SlidrsApp {
     pub(crate) fn ui_toolbar_docked(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("top_toolbar")
             .show_separator_line(true)
@@ -383,7 +383,7 @@ impl ComparatorApp {
                             COLOR_TEXT_MUTED,
                         );
                         let ver_galley = ui.painter().layout_no_wrap(
-                            "comparator v0.1".to_string(),
+                            "slidrs v0.1".to_string(),
                             FontId::proportional(11.5),
                             COLOR_TEXT_SECONDARY,
                         );

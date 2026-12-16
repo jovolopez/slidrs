@@ -58,20 +58,28 @@ impl Default for AppConfig {
     }
 }
 
-pub fn config_file_path() -> Option<PathBuf> {
+fn config_file_path_for(app_dir: &str) -> Option<PathBuf> {
     #[cfg(target_os = "windows")]
     {
-        std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join("comparator").join("config.ini"))
+        std::env::var_os("APPDATA").map(|dir| PathBuf::from(dir).join(app_dir).join("config.ini"))
     }
     #[cfg(not(target_os = "windows"))]
     {
         if let Some(xdg) = std::env::var_os("XDG_CONFIG_HOME") {
-            Some(PathBuf::from(xdg).join("comparator").join("config.ini"))
+            Some(PathBuf::from(xdg).join(app_dir).join("config.ini"))
         } else {
             std::env::var_os("HOME")
-                .map(|home| PathBuf::from(home).join(".config").join("comparator").join("config.ini"))
+                .map(|home| PathBuf::from(home).join(".config").join(app_dir).join("config.ini"))
         }
     }
+}
+
+pub fn config_file_path() -> Option<PathBuf> {
+    config_file_path_for("slidrs")
+}
+
+fn legacy_config_file_path() -> Option<PathBuf> {
+    config_file_path_for("comparator")
 }
 
 impl AppConfig {
@@ -79,7 +87,22 @@ impl AppConfig {
         let Some(path) = config_file_path() else {
             return Self::default();
         };
-        Self::load_from_path(&path)
+        let legacy = legacy_config_file_path();
+        Self::load_with_legacy_fallback(&path, legacy.as_deref())
+    }
+
+    pub fn load_with_legacy_fallback(primary: &Path, legacy: Option<&Path>) -> Self {
+        if primary.is_file() {
+            return Self::load_from_path(primary);
+        }
+        if let Some(legacy_path) = legacy
+            && legacy_path.is_file()
+        {
+            let cfg = Self::load_from_path(legacy_path);
+            let _ = cfg.save_to_path(primary);
+            return cfg;
+        }
+        Self::default()
     }
 
     pub fn load_from_path(path: &Path) -> Self {
@@ -106,7 +129,7 @@ impl AppConfig {
 
     pub fn serialize(&self) -> String {
         let mut out = String::new();
-        out.push_str("# Comparator configuration\n");
+        out.push_str("# slidrs configuration\n");
         out.push_str(&format!("auto_hide_bars={}\n", self.auto_hide_bars));
         out.push_str(&format!("show_sidebar={}\n", self.show_sidebar));
         out.push_str(&format!("show_labels={}\n", self.show_labels));
@@ -321,5 +344,28 @@ mod tests {
         assert!(parsed.saved_slot_a.is_none());
         assert!(parsed.saved_slot_b.is_none());
         assert_eq!(parsed.window_width, 1240.0);
+    }
+
+    #[test]
+    fn migrates_legacy_comparator_config_when_primary_missing() {
+        let base = std::env::temp_dir().join("slidrs_legacy_migration_test");
+        let _ = fs::remove_dir_all(&base);
+        let legacy = base.join("comparator").join("config.ini");
+        let primary = base.join("slidrs").join("config.ini");
+
+        let legacy_cfg = AppConfig {
+            auto_hide_bars: true,
+            split_axis: SavedSplitAxis::Vertical,
+            remember_images: true,
+            saved_slot_a: Some(PathBuf::from(r"C:\test\a.png")),
+            ..Default::default()
+        };
+        legacy_cfg.save_to_path(&legacy).unwrap();
+
+        let loaded = AppConfig::load_with_legacy_fallback(&primary, Some(&legacy));
+        assert_eq!(loaded, legacy_cfg);
+        assert!(primary.is_file());
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

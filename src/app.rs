@@ -87,7 +87,7 @@ pub(crate) enum FullscreenTransition {
     WaitingExitFsToMaximize { started: Instant },
 }
 
-pub struct ComparatorApp {
+pub struct SlidrsApp {
     pub(crate) loader: ImageLoader,
     pub(crate) folders: Vec<LibraryFolder>,
     pub(crate) next_folder_color: usize,
@@ -132,7 +132,7 @@ pub struct ComparatorApp {
     pub(crate) status_error: Option<String>,
 }
 
-impl ComparatorApp {
+impl SlidrsApp {
     pub fn new(
         cc: &eframe::CreationContext<'_>,
         initial_args: Vec<PathBuf>,
@@ -1017,7 +1017,7 @@ impl ComparatorApp {
     }
 }
 
-impl eframe::App for ComparatorApp {
+impl eframe::App for SlidrsApp {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.save_config();
     }

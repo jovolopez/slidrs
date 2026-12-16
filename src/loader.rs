@@ -589,7 +589,7 @@ mod tests {
 
     #[test]
     fn scan_and_load_images_from_temp_folder() {
-        let dir = std::env::temp_dir().join("comparator_unit_test_imgs");
+        let dir = std::env::temp_dir().join("slidrs_unit_test_imgs");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -616,7 +616,7 @@ mod tests {
         assert_eq!(orig_b, (400, 300));
         assert!(thumb.size[0] <= 200 && thumb.size[1] <= 200);
 
-        assert_eq!(folder_display_name(&dir), "comparator_unit_test_imgs");
+        assert_eq!(folder_display_name(&dir), "slidrs_unit_test_imgs");
         assert_eq!(normalize_folder_key(&dir), normalize_folder_key(&dir.join(".")));
 
         // Test pasted path parsing (quoted, unquoted, multi-line, file URI)

@@ -8,7 +8,7 @@ mod theme;
 mod ui_bars;
 mod widgets;
 
-use app::{ComparatorApp, normalize_cli_paths};
+use app::{SlidrsApp, normalize_cli_paths};
 use config::AppConfig;
 use eframe::egui;
 use std::sync::Arc;
@@ -19,7 +19,7 @@ fn main() -> eframe::Result<()> {
 
     let icon = build_app_icon();
     let mut viewport = egui::ViewportBuilder::default()
-        .with_title("Comparador de Imágenes")
+        .with_title("slidrs")
         .with_min_inner_size([320.0, 240.0])
         .with_decorations(false)
         .with_drag_and_drop(true)
@@ -44,11 +44,11 @@ fn main() -> eframe::Result<()> {
     };
 
     eframe::run_native(
-        "Comparador de Imágenes",
+        "slidrs",
         options,
         Box::new(move |cc| {
             apply_windows_titlebar_color(cc);
-            Ok(Box::new(ComparatorApp::new(cc, initial_paths, saved_config)))
+            Ok(Box::new(SlidrsApp::new(cc, initial_paths, saved_config)))
         }),
     )
 }

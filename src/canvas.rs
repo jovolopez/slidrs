@@ -1,4 +1,4 @@
-use crate::app::{ComparatorApp, SlotState, SplitAxis};
+use crate::app::{SlidrsApp, SlotState, SplitAxis};
 use crate::theme::*;
 use crate::widgets::truncate_str;
 use eframe::egui::{
@@ -6,7 +6,7 @@ use eframe::egui::{
     TextureHandle, Vec2, pos2, vec2,
 };
 
-impl ComparatorApp {
+impl SlidrsApp {
     pub(crate) fn ui_comparison_canvas(&mut self, ctx: &egui::Context) {
         egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(COLOR_BG_CANVAS))

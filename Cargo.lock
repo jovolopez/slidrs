@@ -508,16 +508,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3d7b894f5411737b7867f4827955924d7c254fc9f4d91a6aad6b097804b1018b"
 
 [[package]]
-name = "comparator"
-version = "0.1.0"
-dependencies = [
- "eframe",
- "image",
- "raw-window-handle",
- "rfd",
-]
-
-[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2500,6 +2490,16 @@ name = "slab"
 version = "0.4.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
+
+[[package]]
+name = "slidrs"
+version = "0.1.0"
+dependencies = [
+ "eframe",
+ "image",
+ "raw-window-handle",
+ "rfd",
+]
 
 [[package]]
 name = "slotmap"

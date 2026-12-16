@@ -1,8 +1,8 @@
 [package]
-name = "comparator"
+name = "slidrs"
 version = "0.1.0"
 edition = "2024"
-description = "Lightweight native desktop image comparison tool with vertical/horizontal slider"
+description = "Lightweight native Rust image comparison slider"
 
 [dependencies]
 eframe = { version = "0.31", default-features = false, features = [
