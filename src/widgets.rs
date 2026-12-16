@@ -338,50 +338,103 @@ pub(crate) fn fullscreen_icon_button(ui: &mut egui::Ui, active: bool) -> egui::R
 }
 
 pub(crate) fn swap_toolbar_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
+    // Bare swap icon directly on the toolbar background (matches tag / fullscreen icons)
     let sense = if enabled {
         Sense::click()
     } else {
         Sense::hover()
     };
-    let (rect, resp) = ui.allocate_exact_size(vec2(58.0, 20.0), sense);
+    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 26.0), sense);
     if enabled && resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
     if ui.is_rect_visible(rect) {
         let p = ui.painter();
-        if enabled && resp.hovered() {
-            p.rect_filled(rect, RADIUS_CONTROL, COLOR_BG_CARD_HOVER);
-        }
-        let alpha_fg = if enabled {
-            COLOR_TEXT_SECONDARY
+        let fg = if !enabled {
+            Color32::from_rgb(68, 68, 74)
+        } else if resp.hovered() {
+            COLOR_TEXT_PRIMARY
         } else {
-            Color32::from_rgb(74, 74, 80)
+            COLOR_TEXT_MUTED
         };
-        let a_col = if enabled { COLOR_ACCENT_A } else { alpha_fg };
-        let b_col = if enabled { COLOR_ACCENT_B } else { alpha_fg };
 
-        let cy = rect.center().y;
-        p.text(
-            pos2(rect.min.x + 9.5, cy),
-            egui::Align2::CENTER_CENTER,
-            "A",
-            FontId::proportional(11.0),
-            a_col,
-        );
-        let x0 = rect.center().x - 7.5;
-        let x1 = rect.center().x + 7.5;
-        p.line_segment([pos2(x0, cy - 2.0), pos2(x1, cy - 2.0)], stroke(1.1, alpha_fg));
-        p.line_segment([pos2(x1 - 2.5, cy - 4.2), pos2(x1, cy - 2.0)], stroke(1.1, alpha_fg));
-        p.line_segment([pos2(x0, cy + 2.0), pos2(x1, cy + 2.0)], stroke(1.1, alpha_fg));
-        p.line_segment([pos2(x0 + 2.5, cy + 4.2), pos2(x0, cy + 2.0)], stroke(1.1, alpha_fg));
+        let c = rect.center();
+        let s = stroke(1.35, fg);
+        let r = 2.0_f32;
 
-        p.text(
-            pos2(rect.max.x - 9.5, cy),
-            egui::Align2::CENTER_CENTER,
-            "B",
-            FontId::proportional(11.0),
-            b_col,
-        );
+        // Top arrow: short vertical tail on right -> rounded top-right corner -> left-pointing arrowhead
+        let mut top_pts = Vec::with_capacity(8);
+        top_pts.push(pos2(c.x + 4.8, c.y - 0.3));
+        for i in 0..=4 {
+            let a = -(i as f32 / 4.0) * std::f32::consts::FRAC_PI_2; // 0 -> -90 deg
+            top_pts.push(pos2(c.x + 4.8 - r + r * a.cos(), c.y - 3.1 + r + r * a.sin()));
+        }
+        top_pts.push(pos2(c.x - 3.0, c.y - 3.1));
+        p.add(Shape::line(top_pts, s));
+        p.add(Shape::convex_polygon(
+            vec![
+                pos2(c.x - 5.7, c.y - 3.1),
+                pos2(c.x - 2.6, c.y - 5.5),
+                pos2(c.x - 2.6, c.y - 0.7),
+            ],
+            fg,
+            Stroke::NONE,
+        ));
+
+        // Bottom arrow: short vertical tail on left -> rounded bottom-left corner -> right-pointing arrowhead
+        let mut bot_pts = Vec::with_capacity(8);
+        bot_pts.push(pos2(c.x - 4.8, c.y + 0.3));
+        for i in 0..=4 {
+            let a = std::f32::consts::PI - (i as f32 / 4.0) * std::f32::consts::FRAC_PI_2; // 180 -> 90 deg
+            bot_pts.push(pos2(c.x - 4.8 + r + r * a.cos(), c.y + 3.1 - r + r * a.sin()));
+        }
+        bot_pts.push(pos2(c.x + 3.0, c.y + 3.1));
+        p.add(Shape::line(bot_pts, s));
+        p.add(Shape::convex_polygon(
+            vec![
+                pos2(c.x + 5.7, c.y + 3.1),
+                pos2(c.x + 2.6, c.y + 0.7),
+                pos2(c.x + 2.6, c.y + 5.5),
+            ],
+            fg,
+            Stroke::NONE,
+        ));
+    }
+    resp
+}
+
+pub(crate) fn center_split_button(ui: &mut egui::Ui, enabled: bool) -> egui::Response {
+    // Bare crosshair center icon directly on the toolbar background (matches tag / fullscreen icons)
+    let sense = if enabled {
+        Sense::click()
+    } else {
+        Sense::hover()
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 26.0), sense);
+    if enabled && resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+    }
+    if ui.is_rect_visible(rect) {
+        let p = ui.painter();
+        let fg = if !enabled {
+            Color32::from_rgb(68, 68, 74)
+        } else if resp.hovered() {
+            COLOR_TEXT_PRIMARY
+        } else {
+            COLOR_TEXT_MUTED
+        };
+
+        let c = pos2(rect.center().x.round(), rect.center().y.round());
+        let ring_r = 4.1_f32;
+        let tick_out = 6.2_f32;
+        let s = stroke(1.3, fg);
+
+        p.circle_stroke(c, ring_r, s);
+        p.circle_filled(c, 1.65, fg);
+        p.line_segment([pos2(c.x, c.y - ring_r), pos2(c.x, c.y - tick_out)], s);
+        p.line_segment([pos2(c.x, c.y + ring_r), pos2(c.x, c.y + tick_out)], s);
+        p.line_segment([pos2(c.x - ring_r, c.y), pos2(c.x - tick_out, c.y)], s);
+        p.line_segment([pos2(c.x + ring_r, c.y), pos2(c.x + tick_out, c.y)], s);
     }
     resp
 }
@@ -419,13 +472,42 @@ pub(crate) fn pill_text_button(
         } else {
             COLOR_TEXT_SECONDARY
         };
-        p.text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            text,
-            FontId::proportional(11.0),
-            fg,
-        );
+        match text {
+            "-" => {
+                let cx = rect.center().x.round();
+                let cy = rect.center().y.round();
+                p.rect_filled(
+                    Rect::from_min_size(pos2(cx - 3.0, cy), vec2(7.0, 1.0)),
+                    CornerRadius::ZERO,
+                    fg,
+                );
+            }
+            "+" => {
+                let cx = rect.center().x.round();
+                let cy = rect.center().y.round();
+                p.rect_filled(
+                    Rect::from_min_size(pos2(cx - 3.0, cy), vec2(7.0, 1.0)),
+                    CornerRadius::ZERO,
+                    fg,
+                );
+                p.rect_filled(
+                    Rect::from_min_size(pos2(cx, cy - 3.0), vec2(1.0, 7.0)),
+                    CornerRadius::ZERO,
+                    fg,
+                );
+            }
+            _ => {
+                // Optical center offset compensates font descender space so digits ("100%")
+                // have equal top and bottom padding inside the pill.
+                p.text(
+                    rect.center() + vec2(0.0, -1.0),
+                    egui::Align2::CENTER_CENTER,
+                    text,
+                    FontId::proportional(11.0),
+                    fg,
+                );
+            }
+        }
     }
     resp
 }
@@ -442,7 +524,7 @@ pub(crate) fn compact_add_folder_button(ui: &mut egui::Ui) -> egui::Response {
         .x;
     let total_w = (pad_x + icon_w + gap + text_w + pad_x).ceil();
 
-    let (rect, resp) = ui.allocate_exact_size(vec2(total_w, 22.0), Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(vec2(total_w, 26.0), Sense::click());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
@@ -451,10 +533,9 @@ pub(crate) fn compact_add_folder_button(ui: &mut egui::Ui) -> egui::Response {
         let fill = if resp.hovered() {
             COLOR_BG_CARD_HOVER
         } else {
-            COLOR_BG_CARD
+            COLOR_BG_PILL
         };
-        p.rect_filled(rect, RADIUS_CONTROL, fill);
-        p.rect_stroke(rect, RADIUS_CONTROL, stroke(1.0, COLOR_BORDER), StrokeKind::Inside);
+        p.rect_filled(rect, RADIUS_CONTAINER, fill);
 
         let fg = if resp.hovered() {
             COLOR_TEXT_PRIMARY
@@ -650,14 +731,23 @@ pub(crate) fn add_chip_button(ui: &mut egui::Ui) -> egui::Response {
             stroke(1.0, COLOR_BORDER),
             StrokeKind::Inside,
         );
-        let c = rect.center();
+        let cx = rect.center().x.round();
+        let cy = rect.center().y.round();
         let fg = if resp.hovered() {
             COLOR_TEXT_PRIMARY
         } else {
             COLOR_TEXT_MUTED
         };
-        p.line_segment([c + vec2(-3.5, 0.0), c + vec2(3.5, 0.0)], stroke(1.4, fg));
-        p.line_segment([c + vec2(0.0, -3.5), c + vec2(0.0, 3.5)], stroke(1.4, fg));
+        p.rect_filled(
+            Rect::from_min_size(pos2(cx - 3.0, cy), vec2(7.0, 1.0)),
+            CornerRadius::ZERO,
+            fg,
+        );
+        p.rect_filled(
+            Rect::from_min_size(pos2(cx, cy - 3.0), vec2(1.0, 7.0)),
+            CornerRadius::ZERO,
+            fg,
+        );
     }
     resp
 }
@@ -672,15 +762,19 @@ pub(crate) fn draw_search_bar(ui: &mut egui::Ui, query: &mut String) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
 
-                // Painted magnifying glass icon
+                // Painted magnifying glass icon (handle clipped cleanly outside the glass)
                 let (icon_r, _) = ui.allocate_exact_size(vec2(13.0, 18.0), Sense::hover());
                 let p = ui.painter();
-                let c = icon_r.center() + vec2(-1.0, -1.0);
-                p.circle_stroke(c, 4.0, stroke(1.3, COLOR_TEXT_MUTED));
-                p.line_segment(
-                    [c + vec2(2.8, 2.8), c + vec2(5.6, 5.6)],
-                    stroke(1.4, COLOR_TEXT_MUTED),
+                let c = pos2(
+                    (icon_r.center().x - 1.0).round() + 0.5,
+                    (icon_r.center().y - 1.0).round() + 0.5,
                 );
+                p.line_segment(
+                    [c + vec2(3.0, 3.0), c + vec2(5.7, 5.7)],
+                    stroke(1.35, COLOR_TEXT_MUTED),
+                );
+                p.circle_filled(c, 3.4, COLOR_BG_GROUP);
+                p.circle_stroke(c, 4.0, stroke(1.25, COLOR_TEXT_MUTED));
 
                 let clear_w = if query.is_empty() { 0.0 } else { 20.0 };
                 let avail = (ui.available_width() - clear_w).max(60.0);

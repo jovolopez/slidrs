@@ -2,10 +2,11 @@ use crate::app::{ComparatorApp, SplitAxis};
 use crate::loader::{Slot, parse_pasted_paths};
 use crate::theme::*;
 use crate::widgets::{
-    ThumbClick, WindowBtn, add_chip_button, compact_add_folder_button, draw_search_bar,
-    draw_slot_status, draw_thumbnail_card, folder_chip, fullscreen_icon_button, menu_icon_button,
-    menu_toggle_row, pill_group, pill_text_button, refresh_icon_button, segmented_axis_item,
-    sidebar_icon_button, swap_toolbar_button, tag_icon_button, truncate_str, window_caption_button,
+    ThumbClick, WindowBtn, add_chip_button, center_split_button, compact_add_folder_button,
+    draw_search_bar, draw_slot_status, draw_thumbnail_card, folder_chip, fullscreen_icon_button,
+    menu_icon_button, menu_toggle_row, pill_group, pill_text_button, refresh_icon_button,
+    segmented_axis_item, sidebar_icon_button, swap_toolbar_button, tag_icon_button, truncate_str,
+    window_caption_button,
 };
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Id, Layout, Rect, Sense, Vec2, pos2, vec2,
@@ -142,9 +143,9 @@ impl ComparatorApp {
         // Progressive priority hiding so controls NEVER collide with caption buttons (— □ ×)
         let show_menu_btn = avail_w >= 66.0;
         let show_axis_pill = avail_w >= 134.0;
-        let show_swap_pill = avail_w >= 234.0;
-        let show_right_icons = avail_w >= 288.0;
-        let show_zoom_pill = avail_w >= 384.0;
+        let show_swap_pill = avail_w >= 196.0;
+        let show_right_icons = avail_w >= 250.0;
+        let show_zoom_pill = avail_w >= 346.0;
         if !show_menu_btn {
             self.menu_open = false;
         }
@@ -187,9 +188,7 @@ impl ComparatorApp {
                             SplitAxis::HorizontalSwipe,
                             self.split_axis == SplitAxis::HorizontalSwipe,
                         )
-                        .on_hover_text(
-                            "Slider horizontal — Comparar Izquierda / Derecha (Espacio)",
-                        )
+                        .on_hover_text("Slider horizontal (Espacio)")
                         .clicked()
                         {
                             self.split_axis = SplitAxis::HorizontalSwipe;
@@ -201,7 +200,7 @@ impl ComparatorApp {
                             SplitAxis::VerticalSwipe,
                             self.split_axis == SplitAxis::VerticalSwipe,
                         )
-                        .on_hover_text("Slider vertical — Comparar Arriba / Abajo (Espacio)")
+                        .on_hover_text("Slider vertical (Espacio)")
                         .clicked()
                         {
                             self.split_axis = SplitAxis::VerticalSwipe;
@@ -210,11 +209,12 @@ impl ComparatorApp {
                     });
                 }
 
-                // Swap & 50% reset
+                // Swap & 50% center (bare icons matching tag / fullscreen pair on the right)
                 let has_images =
                     self.slot_a.selected_path.is_some() || self.slot_b.selected_path.is_some();
                 if show_swap_pill {
-                    pill_group(ui, |ui| {
+                    ui.add_space(4.0); // clean separation from [◧|⬓] pill, mirroring right side
+                    ui.horizontal(|ui| {
                         ui.spacing_mut().item_spacing.x = 2.0;
 
                         if swap_toolbar_button(ui, has_images)
@@ -224,7 +224,7 @@ impl ComparatorApp {
                             self.swap_slots();
                         }
 
-                        if pill_text_button(ui, "50%", false, has_images, 30.0)
+                        if center_split_button(ui, has_images)
                             .on_hover_text("Centrar slider al 50% (5)")
                             .clicked()
                         {
@@ -518,16 +518,16 @@ impl ComparatorApp {
                     .inner_margin(egui::Margin {
                         left: 10,
                         right: 10,
-                        top: 8,
+                        top: 6,
                         bottom: 10,
                     }),
             )
             .show(ctx, |ui| {
-                // Header aligned vertically with the 38px top bar right next to it (y = 8..30, center = 19)
+                // Header aligned vertically with the 38px top bar right next to it (y = 6..32, center = 19)
                 let show_title = ui.available_width() >= 164.0;
                 let mut actions_left_x = f32::INFINITY;
                 ui.allocate_ui_with_layout(
-                    vec2(ui.available_width(), 22.0),
+                    vec2(ui.available_width(), 26.0),
                     Layout::left_to_right(Align::Center),
                     |ui| {
                         if show_title {
@@ -562,6 +562,13 @@ impl ComparatorApp {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
 
+                            let add_resp = compact_add_folder_button(ui)
+                                .on_hover_text("Agregar otra carpeta a la librería (O)");
+                            actions_left_x = actions_left_x.min(add_resp.rect.min.x);
+                            if add_resp.clicked() {
+                                self.pick_folders_dialog();
+                            }
+
                             if !self.folders.is_empty() {
                                 let refresh_resp = refresh_icon_button(ui)
                                     .on_hover_text("Recargar todas las carpetas");
@@ -569,13 +576,6 @@ impl ComparatorApp {
                                 if refresh_resp.clicked() {
                                     self.refresh_all_folders();
                                 }
-                            }
-
-                            let add_resp = compact_add_folder_button(ui)
-                                .on_hover_text("Agregar otra carpeta a la librería (O)");
-                            actions_left_x = actions_left_x.min(add_resp.rect.min.x);
-                            if add_resp.clicked() {
-                                self.pick_folders_dialog();
                             }
                         });
                     },
@@ -617,11 +617,11 @@ impl ComparatorApp {
                         }
                     }
 
-                    // When maximized, the top 8px strip above Abrir / ↻ also drags/restores
+                    // When maximized, the top 6px strip above Abrir / ↻ also drags/restores
                     if is_maximized {
                         let sidebar_top_strip = Rect::from_min_max(
                             pos2(drag_right_x, screen.min.y),
-                            pos2(screen.min.x + self.sidebar_width, screen.min.y + 8.0),
+                            pos2(screen.min.x + self.sidebar_width, screen.min.y + 6.0),
                         );
                         if sidebar_top_strip.width() > 2.0 {
                             let strip_resp = ui.interact(
