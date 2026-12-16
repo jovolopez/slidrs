@@ -956,7 +956,14 @@ pub(crate) fn draw_thumbnail_card(
     action
 }
 
-pub(crate) fn draw_slot_status(ui: &mut egui::Ui, label: &str, color: Color32, state: &SlotState) {
+pub(crate) fn draw_slot_status(
+    ui: &mut egui::Ui,
+    label: &str,
+    color: Color32,
+    state: &SlotState,
+    show_meta: bool,
+    max_name_chars: usize,
+) {
     let (dot_rect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
     ui.painter()
         .rect_filled(dot_rect, RADIUS_BADGE, color);
@@ -970,24 +977,34 @@ pub(crate) fn draw_slot_status(ui: &mut egui::Ui, label: &str, color: Color32, s
 
     if let Some(err) = &state.error {
         ui.label(
-            egui::RichText::new(truncate_str(err, 30))
+            egui::RichText::new(truncate_str(err, max_name_chars))
                 .size(11.0)
                 .color(Color32::from_rgb(248, 113, 113)),
         );
     } else if let Some(img) = &state.loaded {
-        let info = format!(
-            "{} ({}x{}, {})",
-            truncate_str(&img.name, 22),
-            img.original_size.0,
-            img.original_size.1,
-            format_file_size(img.file_size)
-        );
+        let info = if show_meta {
+            format!(
+                "{} ({}x{}, {})",
+                truncate_str(&img.name, max_name_chars),
+                img.original_size.0,
+                img.original_size.1,
+                format_file_size(img.file_size)
+            )
+        } else {
+            truncate_str(&img.name, max_name_chars)
+        };
         ui.label(
             egui::RichText::new(info)
                 .size(11.0)
                 .color(COLOR_TEXT_SECONDARY),
         )
-        .on_hover_text(img.path.display().to_string());
+        .on_hover_text(format!(
+            "{}\n{}x{} px · {}",
+            img.path.display(),
+            img.original_size.0,
+            img.original_size.1,
+            format_file_size(img.file_size)
+        ));
     } else if state.loading {
         ui.label(
             egui::RichText::new("Cargando...")

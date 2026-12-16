@@ -202,14 +202,14 @@ impl AppConfig {
                 "window_width" => {
                     if let Ok(v) = val.parse::<f32>() {
                         if v.is_finite() {
-                            cfg.window_width = v.clamp(680.0, 7680.0);
+                            cfg.window_width = v.clamp(320.0, 7680.0);
                         }
                     }
                 }
                 "window_height" => {
                     if let Ok(v) = val.parse::<f32>() {
                         if v.is_finite() {
-                            cfg.window_height = v.clamp(440.0, 4320.0);
+                            cfg.window_height = v.clamp(240.0, 4320.0);
                         }
                     }
                 }

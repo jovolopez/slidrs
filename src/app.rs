@@ -118,7 +118,6 @@ pub struct ComparatorApp {
     pub(crate) auto_hide_bars: bool,
     pub(crate) top_bar_revealed: bool,
     pub(crate) bottom_bar_revealed: bool,
-    pub(crate) sidebar_actions_x_min: Option<f32>,
     pub(crate) remember_window: bool,
     pub(crate) remember_folders: bool,
     pub(crate) remember_images: bool,
@@ -185,7 +184,6 @@ impl ComparatorApp {
             auto_hide_bars: cfg.auto_hide_bars,
             top_bar_revealed: false,
             bottom_bar_revealed: false,
-            sidebar_actions_x_min: None,
             remember_window: cfg.remember_window,
             remember_folders: cfg.remember_folders,
             remember_images: cfg.remember_images,
@@ -245,8 +243,8 @@ impl ComparatorApp {
                 SplitAxis::VerticalSwipe => SavedSplitAxis::Vertical,
             },
             remember_window: self.remember_window,
-            window_width: self.saved_window_size.x.clamp(680.0, 7680.0),
-            window_height: self.saved_window_size.y.clamp(440.0, 4320.0),
+            window_width: self.saved_window_size.x.clamp(320.0, 7680.0),
+            window_height: self.saved_window_size.y.clamp(240.0, 4320.0),
             window_x: self.saved_window_pos.map(|p| p.x),
             window_y: self.saved_window_pos.map(|p| p.y),
             window_maximized: self.saved_window_maximized,
@@ -291,7 +289,7 @@ impl ComparatorApp {
             self.saved_window_maximized = is_max;
             if !is_max {
                 if let Some(ir) = inner_rect {
-                    if ir.width() >= 680.0 && ir.height() >= 440.0 {
+                    if ir.width() >= 320.0 && ir.height() >= 240.0 {
                         self.saved_window_size = ir.size();
                     }
                 }
@@ -1052,9 +1050,9 @@ impl eframe::App for ComparatorApp {
         if !self.auto_hide_bars {
             self.top_bar_revealed = false;
             self.bottom_bar_revealed = false;
-            self.ui_toolbar_docked(ctx);
             self.ui_status_bar_docked(ctx);
-            self.ui_sidebar(ctx);
+            self.ui_sidebar(ctx, 1.0);
+            self.ui_toolbar_docked(ctx);
             self.ui_comparison_canvas(ctx);
         } else {
             let screen = ctx.screen_rect();
@@ -1064,20 +1062,16 @@ impl eframe::App for ComparatorApp {
             } else {
                 screen.min.x
             };
-            let actions_left = self
-                .sidebar_actions_x_min
-                .map(|x| x - 6.0)
-                .unwrap_or(sidebar_right - 104.0);
             let want_top = self.menu_open
                 || (!self.dragging_slider
                     && hover.is_some_and(|p| {
-                        if self.top_bar_revealed {
+                        // Top bar extends only over the viewport area when sidebar is open,
+                        // so hovering the sidebar header (LIBRERÍA / Abrir / ↻) never triggers it.
+                        if p.x < sidebar_right - if self.top_bar_revealed { 4.0 } else { 0.0 } {
+                            false
+                        } else if self.top_bar_revealed {
                             p.y <= screen.min.y + 44.0
-                        } else if self.show_sidebar && p.x >= actions_left && p.x <= sidebar_right {
-                            // Over library header action buttons (Abrir / Reload): only reveal at extreme top edge
-                            p.y <= screen.min.y + 3.0
                         } else {
-                            // Over left side of library header (LIBRERÍA) or anywhere over the image viewport
                             p.y <= screen.min.y + 24.0
                         }
                     }));
@@ -1094,18 +1088,21 @@ impl eframe::App for ComparatorApp {
             self.top_bar_revealed = want_top;
             self.bottom_bar_revealed = want_bottom;
 
-            let top_alpha = ctx.animate_bool_with_time(Id::new("auto_hide_top"), want_top, 0.14);
-            let bottom_alpha =
-                ctx.animate_bool_with_time(Id::new("auto_hide_bottom"), want_bottom, 0.14);
+            let top_raw = ctx.animate_bool_with_time(Id::new("auto_hide_top"), want_top, 0.15);
+            let bottom_raw =
+                ctx.animate_bool_with_time(Id::new("auto_hide_bottom"), want_bottom, 0.15);
+            // Smoothstep easing for silky slide-in / slide-out without opacity-stacking artifacts
+            let top_t = top_raw * top_raw * (3.0 - 2.0 * top_raw);
+            let bottom_t = bottom_raw * bottom_raw * (3.0 - 2.0 * bottom_raw);
 
-            self.ui_sidebar(ctx);
+            self.ui_sidebar(ctx, top_t);
             self.ui_comparison_canvas(ctx);
 
-            if top_alpha > 0.01 {
-                self.ui_toolbar_overlay(ctx, top_alpha);
+            if top_t > 0.005 {
+                self.ui_toolbar_overlay(ctx, top_t);
             }
-            if bottom_alpha > 0.01 {
-                self.ui_status_bar_overlay(ctx, bottom_alpha);
+            if bottom_t > 0.005 {
+                self.ui_status_bar_overlay(ctx, bottom_t);
             }
         }
 

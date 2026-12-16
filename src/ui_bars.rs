@@ -27,19 +27,33 @@ impl ComparatorApp {
             });
     }
 
-    pub(crate) fn ui_toolbar_overlay(&mut self, ctx: &egui::Context, alpha: f32) {
+    pub(crate) fn ui_toolbar_overlay(&mut self, ctx: &egui::Context, progress: f32) {
         let screen = ctx.screen_rect();
-        let bar_rect = Rect::from_min_size(screen.min, vec2(screen.width(), 38.0));
+        let bar_h = 38.0_f32;
+        let left_x = if self.show_sidebar {
+            screen.min.x + self.sidebar_width
+        } else {
+            screen.min.x
+        };
+        let slide_y = (screen.min.y - bar_h * (1.0 - progress)).round();
+        let bar_rect = Rect::from_min_size(
+            pos2(left_x, slide_y),
+            vec2((screen.max.x - left_x).max(0.0), bar_h),
+        );
+        let visible_clip = bar_rect.intersect(screen);
+        if !visible_clip.is_positive() {
+            return;
+        }
 
         egui::Area::new(Id::new("floating_top_toolbar"))
             .order(egui::Order::Foreground)
+            .constrain(false)
             .fixed_pos(bar_rect.min)
-            .interactable(alpha > 0.2)
+            .interactable(progress > 0.15)
             .show(ctx, |ui| {
-                ui.set_clip_rect(bar_rect);
-                ui.multiply_opacity(alpha);
+                ui.set_clip_rect(visible_clip);
 
-                // Exact same solid bar appearance as the normal docked toolbar
+                // Solid 100%-opaque bar sliding cleanly as one unit (no alpha-stacking ghost pills)
                 ui.painter()
                     .rect_filled(bar_rect, CornerRadius::ZERO, COLOR_BG_PANEL);
                 ui.painter().line_segment(
@@ -51,6 +65,7 @@ impl ComparatorApp {
                 );
 
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(bar_rect), |ui| {
+                    ui.set_clip_rect(visible_clip);
                     self.draw_toolbar_contents(ctx, ui, bar_rect);
                 });
             });
@@ -123,11 +138,25 @@ impl ComparatorApp {
             );
         }
 
+        let avail_w = controls_rect.width();
+        // Progressive priority hiding so controls NEVER collide with caption buttons (— □ ×)
+        let show_menu_btn = avail_w >= 66.0;
+        let show_axis_pill = avail_w >= 134.0;
+        let show_swap_pill = avail_w >= 234.0;
+        let show_right_icons = avail_w >= 288.0;
+        let show_zoom_pill = avail_w >= 384.0;
+        if !show_menu_btn {
+            self.menu_open = false;
+        }
+
+        let parent_clip = ui.clip_rect();
+        let mut middle_drag_x: Option<(f32, f32)> = None;
         ui.allocate_new_ui(
             egui::UiBuilder::new()
                 .max_rect(controls_rect)
                 .layout(Layout::left_to_right(Align::Min)),
             |ui| {
+                ui.set_clip_rect(controls_rect.intersect(parent_clip));
                 ui.spacing_mut().item_spacing.x = 6.0;
 
                 // LEFT: Bare sidebar icon + bare 3-line menu icon
@@ -139,136 +168,184 @@ impl ComparatorApp {
                     self.save_config();
                 }
 
-                let menu_resp = menu_icon_button(ui, self.menu_open).on_hover_text("Menú");
-                self.menu_btn_rect = menu_resp.rect;
-                self.menu_anchor = menu_resp.rect.left_bottom() + vec2(0.0, 6.0);
-                if menu_resp.clicked() {
-                    self.menu_open = !self.menu_open;
+                if show_menu_btn {
+                    let menu_resp = menu_icon_button(ui, self.menu_open).on_hover_text("Menú");
+                    self.menu_btn_rect = menu_resp.rect;
+                    self.menu_anchor = menu_resp.rect.left_bottom() + vec2(0.0, 6.0);
+                    if menu_resp.clicked() {
+                        self.menu_open = !self.menu_open;
+                    }
                 }
 
                 // Slider orientation (icon-only + descriptive hover tooltips)
-                pill_group(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                if show_axis_pill {
+                    pill_group(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
 
-                    if segmented_axis_item(
-                        ui,
-                        SplitAxis::HorizontalSwipe,
-                        self.split_axis == SplitAxis::HorizontalSwipe,
-                    )
-                    .on_hover_text(
-                        "Slider horizontal — Comparar Izquierda / Derecha (Espacio)",
-                    )
-                    .clicked()
-                    {
-                        self.split_axis = SplitAxis::HorizontalSwipe;
-                        self.save_config();
-                    }
+                        if segmented_axis_item(
+                            ui,
+                            SplitAxis::HorizontalSwipe,
+                            self.split_axis == SplitAxis::HorizontalSwipe,
+                        )
+                        .on_hover_text(
+                            "Slider horizontal — Comparar Izquierda / Derecha (Espacio)",
+                        )
+                        .clicked()
+                        {
+                            self.split_axis = SplitAxis::HorizontalSwipe;
+                            self.save_config();
+                        }
 
-                    if segmented_axis_item(
-                        ui,
-                        SplitAxis::VerticalSwipe,
-                        self.split_axis == SplitAxis::VerticalSwipe,
-                    )
-                    .on_hover_text("Slider vertical — Comparar Arriba / Abajo (Espacio)")
-                    .clicked()
-                    {
-                        self.split_axis = SplitAxis::VerticalSwipe;
-                        self.save_config();
-                    }
-                });
+                        if segmented_axis_item(
+                            ui,
+                            SplitAxis::VerticalSwipe,
+                            self.split_axis == SplitAxis::VerticalSwipe,
+                        )
+                        .on_hover_text("Slider vertical — Comparar Arriba / Abajo (Espacio)")
+                        .clicked()
+                        {
+                            self.split_axis = SplitAxis::VerticalSwipe;
+                            self.save_config();
+                        }
+                    });
+                }
 
                 // Swap & 50% reset
                 let has_images =
                     self.slot_a.selected_path.is_some() || self.slot_b.selected_path.is_some();
-                pill_group(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                if show_swap_pill {
+                    pill_group(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
 
-                    if swap_toolbar_button(ui, has_images)
-                        .on_hover_text("Invertir imagen A y B (S)")
-                        .clicked()
-                    {
-                        self.swap_slots();
-                    }
+                        if swap_toolbar_button(ui, has_images)
+                            .on_hover_text("Invertir imagen A y B (S)")
+                            .clicked()
+                        {
+                            self.swap_slots();
+                        }
 
-                    if pill_text_button(ui, "50%", false, has_images, 30.0)
-                        .on_hover_text("Centrar slider al 50% (5)")
-                        .clicked()
-                    {
-                        self.split_ratio = 0.5;
-                    }
-                });
-
-                // MIDDLE: Draggable titlebar zone (drag to move, double-click to maximize)
-                // Zoom pill (84) + 10px gap + tight bare tag/fullscreen pair (22 + 2 + 22 = 46) = 140px
-                let right_pills_w = 84.0 + 10.0 + 46.0;
-                let drag_w = (ui.available_width() - right_pills_w - 6.0).max(16.0);
-                let (_drag_rect, drag_resp) =
-                    ui.allocate_exact_size(vec2(drag_w, 26.0), Sense::click_and_drag());
-                if !is_fullscreen {
-                    if drag_resp.double_clicked() {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
-                    } else if drag_resp.drag_started_by(egui::PointerButton::Primary) {
-                        ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-                    }
+                        if pill_text_button(ui, "50%", false, has_images, 30.0)
+                            .on_hover_text("Centrar slider al 50% (5)")
+                            .clicked()
+                        {
+                            self.split_ratio = 0.5;
+                        }
+                    });
                 }
 
-                // RIGHT: Compact Zoom pill (- 100% +), small breathing gap, then tight bare Labels & Fullscreen pair
-                pill_group(ui, |ui| {
-                    ui.spacing_mut().item_spacing.x = 1.0;
+                // MIDDLE: Reserve space for draggable titlebar zone (interacted full-height below)
+                let right_pills_w = match (show_zoom_pill, show_right_icons) {
+                    (true, true) => 84.0 + 16.0 + 46.0,
+                    (false, true) => 46.0,
+                    _ => 0.0,
+                };
+                let right_gap = if right_pills_w > 0.0 { 6.0 } else { 0.0 };
+                let drag_w = (ui.available_width() - right_pills_w - right_gap).max(8.0);
+                let (drag_slot, _) = ui.allocate_exact_size(vec2(drag_w, 26.0), Sense::hover());
+                middle_drag_x = Some((drag_slot.min.x, drag_slot.max.x));
 
-                    if pill_text_button(ui, "-", false, has_images, 20.0)
-                        .on_hover_text("Alejar (-)")
-                        .clicked()
-                    {
-                        self.zoom = (self.zoom / 1.25).clamp(0.25, 16.0);
-                        if (self.zoom - 1.0).abs() < 0.05 {
+                // RIGHT: Compact Zoom pill (- 100% +), small breathing gap, then tight bare Labels & Fullscreen pair
+                if show_zoom_pill {
+                    pill_group(ui, |ui| {
+                        ui.spacing_mut().item_spacing.x = 1.0;
+
+                        if pill_text_button(ui, "-", false, has_images, 20.0)
+                            .on_hover_text("Alejar (-)")
+                            .clicked()
+                        {
+                            self.zoom = (self.zoom / 1.25).clamp(0.25, 16.0);
+                            if (self.zoom - 1.0).abs() < 0.05 {
+                                self.reset_view();
+                            }
+                        }
+
+                        let is_fit = (self.zoom - 1.0).abs() < 0.01 && self.pan == Vec2::ZERO;
+                        let zoom_label = format!("{:.0}%", self.zoom * 100.0);
+                        if pill_text_button(ui, &zoom_label, !is_fit, has_images, 36.0)
+                            .on_hover_text("Restablecer zoom al 100% (R / 0)")
+                            .clicked()
+                        {
                             self.reset_view();
                         }
-                    }
 
-                    let is_fit = (self.zoom - 1.0).abs() < 0.01 && self.pan == Vec2::ZERO;
-                    let zoom_label = format!("{:.0}%", self.zoom * 100.0);
-                    if pill_text_button(ui, &zoom_label, !is_fit, has_images, 36.0)
-                        .on_hover_text("Restablecer zoom al 100% (R / 0)")
-                        .clicked()
-                    {
-                        self.reset_view();
-                    }
+                        if pill_text_button(ui, "+", false, has_images, 20.0)
+                            .on_hover_text("Acercar (+)")
+                            .clicked()
+                        {
+                            self.zoom = (self.zoom * 1.25).clamp(0.25, 16.0);
+                        }
+                    });
 
-                    if pill_text_button(ui, "+", false, has_images, 20.0)
-                        .on_hover_text("Acercar (+)")
-                        .clicked()
-                    {
-                        self.zoom = (self.zoom * 1.25).clamp(0.25, 16.0);
-                    }
-                });
+                    ui.add_space(4.0); // total 10px separation from zoom pill
+                }
 
-                ui.add_space(4.0); // total 10px separation from zoom pill
+                if show_right_icons {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 2.0;
 
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
+                        if tag_icon_button(ui, self.show_labels)
+                            .on_hover_text("Mostrar u ocultar etiquetas A y B (L)")
+                            .clicked()
+                        {
+                            self.show_labels = !self.show_labels;
+                            self.save_config();
+                        }
 
-                    if tag_icon_button(ui, self.show_labels)
-                        .on_hover_text("Mostrar u ocultar etiquetas A y B (L)")
-                        .clicked()
-                    {
-                        self.show_labels = !self.show_labels;
-                        self.save_config();
-                    }
-
-                    if fullscreen_icon_button(ui, is_fullscreen)
-                        .on_hover_text(if is_fullscreen {
-                            "Salir de pantalla completa (F11 / Esc)"
-                        } else {
-                            "Pantalla completa (F11)"
-                        })
-                        .clicked()
-                    {
-                        self.toggle_fullscreen(ctx);
-                    }
-                });
+                        if fullscreen_icon_button(ui, is_fullscreen)
+                            .on_hover_text(if is_fullscreen {
+                                "Salir de pantalla completa (F11 / Esc)"
+                            } else {
+                                "Pantalla completa (F11)"
+                            })
+                            .clicked()
+                        {
+                            self.toggle_fullscreen(ctx);
+                        }
+                    });
+                }
             },
         );
+
+        // Full-height titlebar drag zones (reaches y = 0 when maximized so Fitts's-Law top-edge drag works!)
+        if !is_fullscreen {
+            let drag_top_y = if is_maximized {
+                bar_rect.min.y
+            } else {
+                bar_rect.min.y + 5.0
+            };
+            if let Some((min_x, max_x)) = middle_drag_x {
+                let full_drag_rect =
+                    Rect::from_min_max(pos2(min_x, drag_top_y), pos2(max_x, bar_rect.max.y));
+                let drag_resp = ui.interact(
+                    full_drag_rect,
+                    ui.id().with("titlebar_drag_full"),
+                    Sense::click_and_drag(),
+                );
+                if drag_resp.double_clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
+                } else if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+            }
+
+            // When maximized, the 6px margin strip above toolbar pills also drags/restores the window
+            if is_maximized {
+                let top_strip = Rect::from_min_max(
+                    bar_rect.min,
+                    pos2(bar_rect.max.x - caption_w, bar_rect.min.y + 6.0),
+                );
+                let strip_resp = ui.interact(
+                    top_strip,
+                    ui.id().with("titlebar_top_edge_drag"),
+                    Sense::click_and_drag(),
+                );
+                if strip_resp.double_clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                } else if strip_resp.drag_started_by(egui::PointerButton::Primary) {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                }
+            }
+        }
     }
 
     pub(crate) fn ui_menu_popup(&mut self, ctx: &egui::Context) {
@@ -418,34 +495,52 @@ impl ComparatorApp {
         }
     }
 
-    pub(crate) fn ui_sidebar(&mut self, ctx: &egui::Context) {
+    pub(crate) fn ui_sidebar(&mut self, ctx: &egui::Context, top_bar_progress: f32) {
         if !self.show_sidebar {
-            self.sidebar_actions_x_min = None;
             return;
         }
 
-        egui::SidePanel::left("library_panel")
+        let screen_w = ctx.screen_rect().width();
+        let min_sidebar_w = if screen_w < 380.0 { 150.0 } else { 200.0 };
+        // Always reserve at least 170px for the top bar so caption buttons (— □ ×) + ◫ never clip
+        let max_sidebar_w = (screen_w - 170.0).clamp(min_sidebar_w, 500.0);
+        let is_fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+
+        let panel_resp = egui::SidePanel::left("library_panel")
             .resizable(true)
-            .show_separator_line(true)
-            .default_width(self.sidebar_width)
-            .width_range(220.0..=500.0)
+            .show_separator_line(false)
+            .default_width(self.sidebar_width.clamp(min_sidebar_w, max_sidebar_w))
+            .width_range(min_sidebar_w..=max_sidebar_w)
             .frame(
                 egui::Frame::new()
                     .fill(COLOR_BG_PANEL)
-                    .inner_margin(egui::Margin::same(10)),
+                    .inner_margin(egui::Margin {
+                        left: 10,
+                        right: 10,
+                        top: 8,
+                        bottom: 10,
+                    }),
             )
             .show(ctx, |ui| {
-                // Header: Section title + image count + compact actions, strictly vertically centered
+                // Header aligned vertically with the 38px top bar right next to it (y = 8..30, center = 19)
+                let show_title = ui.available_width() >= 164.0;
+                let mut actions_left_x = f32::INFINITY;
                 ui.allocate_ui_with_layout(
                     vec2(ui.available_width(), 22.0),
                     Layout::left_to_right(Align::Center),
                     |ui| {
-                        ui.label(
-                            egui::RichText::new("LIBRERÍA")
-                                .size(11.0)
-                                .strong()
-                                .color(COLOR_TEXT_MUTED),
-                        );
+                        if show_title {
+                            ui.add(
+                                egui::Label::new(
+                                    egui::RichText::new("LIBRERÍA")
+                                        .size(11.0)
+                                        .strong()
+                                        .color(COLOR_TEXT_MUTED),
+                                )
+                                .selectable(false),
+                            );
+                        }
                         if !self.library.is_empty() {
                             let badge_text = format!("{}", self.library.len());
                             egui::Frame::new()
@@ -453,22 +548,24 @@ impl ComparatorApp {
                                 .corner_radius(RADIUS_CONTAINER)
                                 .inner_margin(egui::Margin::symmetric(5, 0))
                                 .show(ui, |ui| {
-                                    ui.label(
-                                        egui::RichText::new(badge_text)
-                                            .size(10.5)
-                                            .color(COLOR_TEXT_SECONDARY),
+                                    ui.add(
+                                        egui::Label::new(
+                                            egui::RichText::new(badge_text)
+                                                .size(10.5)
+                                                .color(COLOR_TEXT_SECONDARY),
+                                        )
+                                        .selectable(false),
                                     );
                                 });
                         }
 
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            let mut actions_left = f32::INFINITY;
 
                             if !self.folders.is_empty() {
                                 let refresh_resp = refresh_icon_button(ui)
                                     .on_hover_text("Recargar todas las carpetas");
-                                actions_left = actions_left.min(refresh_resp.rect.min.x);
+                                actions_left_x = actions_left_x.min(refresh_resp.rect.min.x);
                                 if refresh_resp.clicked() {
                                     self.refresh_all_folders();
                                 }
@@ -476,15 +573,70 @@ impl ComparatorApp {
 
                             let add_resp = compact_add_folder_button(ui)
                                 .on_hover_text("Agregar otra carpeta a la librería (O)");
-                            actions_left = actions_left.min(add_resp.rect.min.x);
+                            actions_left_x = actions_left_x.min(add_resp.rect.min.x);
                             if add_resp.clicked() {
                                 self.pick_folders_dialog();
                             }
-
-                            self.sidebar_actions_x_min = actions_left.is_finite().then_some(actions_left);
                         });
                     },
                 );
+
+                // Entire left header area (LIBRERÍA + count badge + empty gap) acts as a draggable
+                // titlebar extension with standard arrow pointer (stops cleanly before Abrir / ↻).
+                if !is_fullscreen {
+                    let screen = ctx.screen_rect();
+                    let top_y = if is_maximized {
+                        screen.min.y
+                    } else {
+                        screen.min.y + 5.0
+                    };
+                    let drag_right_x = if actions_left_x.is_finite() {
+                        (actions_left_x - 4.0).max(screen.min.x)
+                    } else {
+                        screen.min.x + self.sidebar_width
+                    };
+                    if drag_right_x > screen.min.x + 8.0 {
+                        let drag_left_x = if is_maximized {
+                            screen.min.x
+                        } else {
+                            screen.min.x + 5.0
+                        };
+                        let header_drag_rect = Rect::from_min_max(
+                            pos2(drag_left_x, top_y),
+                            pos2(drag_right_x, screen.min.y + 38.0),
+                        );
+                        let drag_resp = ui.interact(
+                            header_drag_rect,
+                            ui.id().with("sidebar_header_drag"),
+                            Sense::click_and_drag(),
+                        );
+                        if drag_resp.double_clicked() {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
+                        } else if drag_resp.drag_started_by(egui::PointerButton::Primary) {
+                            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                        }
+                    }
+
+                    // When maximized, the top 8px strip above Abrir / ↻ also drags/restores
+                    if is_maximized {
+                        let sidebar_top_strip = Rect::from_min_max(
+                            pos2(drag_right_x, screen.min.y),
+                            pos2(screen.min.x + self.sidebar_width, screen.min.y + 8.0),
+                        );
+                        if sidebar_top_strip.width() > 2.0 {
+                            let strip_resp = ui.interact(
+                                sidebar_top_strip,
+                                ui.id().with("sidebar_top_edge_drag"),
+                                Sense::click_and_drag(),
+                            );
+                            if strip_resp.double_clicked() {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+                            } else if strip_resp.drag_started_by(egui::PointerButton::Primary) {
+                                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+                            }
+                        }
+                    }
+                }
 
                 // Multi-folder chips bar
                 if !self.folders.is_empty() {
@@ -695,6 +847,26 @@ impl ComparatorApp {
                     }
                 }
             });
+
+        // Keep sidebar_width in sync immediately (including during drag-resize)
+        let panel_rect = panel_resp.response.rect;
+        if (140.0..=500.0).contains(&panel_rect.width()) {
+            self.sidebar_width = panel_rect.width();
+        }
+
+        // Seamless right-edge separator: starts at the exact bottom edge of the top bar
+        // (0px when hidden -> 38px when fully revealed), keeping the L-shaped join seamless.
+        let sep_x = panel_rect.max.x - 0.5;
+        let top_join_y =
+            (panel_rect.min.y + (38.0 * top_bar_progress).round()).min(panel_rect.max.y);
+        let painter = ctx.layer_painter(egui::LayerId::new(
+            egui::Order::Middle,
+            Id::new("sidebar_seamless_sep"),
+        ));
+        painter.line_segment(
+            [pos2(sep_x, top_join_y), pos2(sep_x, panel_rect.max.y)],
+            stroke(1.0, COLOR_BORDER_SOFT),
+        );
     }
 
     pub(crate) fn ui_status_bar_docked(&self, ctx: &egui::Context) {
@@ -710,23 +882,28 @@ impl ComparatorApp {
             });
     }
 
-    pub(crate) fn ui_status_bar_overlay(&self, ctx: &egui::Context, alpha: f32) {
+    pub(crate) fn ui_status_bar_overlay(&self, ctx: &egui::Context, progress: f32) {
         let screen = ctx.screen_rect();
         let bar_h = 26.0_f32;
+        let slide_y = (screen.max.y - bar_h * progress).round();
         let bar_rect = Rect::from_min_size(
-            pos2(screen.min.x, screen.max.y - bar_h),
+            pos2(screen.min.x, slide_y),
             vec2(screen.width(), bar_h),
         );
+        let visible_clip = bar_rect.intersect(screen);
+        if !visible_clip.is_positive() {
+            return;
+        }
 
         egui::Area::new(Id::new("floating_bottom_bar"))
             .order(egui::Order::Foreground)
+            .constrain(false)
             .fixed_pos(bar_rect.min)
-            .interactable(alpha > 0.2)
+            .interactable(progress > 0.5)
             .show(ctx, |ui| {
-                ui.set_clip_rect(bar_rect);
-                ui.multiply_opacity(alpha);
+                ui.set_clip_rect(visible_clip);
 
-                // Exact same solid bar appearance as the normal docked status bar
+                // Solid 100%-opaque status bar sliding cleanly up from the bottom edge
                 ui.painter()
                     .rect_filled(bar_rect, CornerRadius::ZERO, COLOR_BG_PANEL);
                 ui.painter().line_segment(
@@ -739,51 +916,87 @@ impl ComparatorApp {
 
                 let inner = bar_rect.shrink2(vec2(12.0, 4.0));
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(inner), |ui| {
+                    ui.set_clip_rect(inner.intersect(visible_clip));
                     self.draw_status_bar_contents(ui);
                 });
             });
     }
 
     fn draw_status_bar_contents(&self, ui: &mut egui::Ui) {
+        let avail_w = ui.available_width();
+        let show_meta = avail_w >= 620.0;
+        let show_res_badge = avail_w >= 540.0;
+        let short_div = avail_w < 430.0;
+        let max_name_chars = if avail_w >= 720.0 {
+            22
+        } else if avail_w >= 500.0 {
+            16
+        } else if avail_w >= 380.0 {
+            12
+        } else {
+            9
+        };
+
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
 
-            draw_slot_status(ui, "A", COLOR_ACCENT_A, &self.slot_a);
+            draw_slot_status(
+                ui,
+                "A",
+                COLOR_ACCENT_A,
+                &self.slot_a,
+                show_meta,
+                max_name_chars,
+            );
 
             ui.label(egui::RichText::new("|").size(11.0).color(COLOR_BORDER));
 
-            draw_slot_status(ui, "B", COLOR_ACCENT_B, &self.slot_b);
+            draw_slot_status(
+                ui,
+                "B",
+                COLOR_ACCENT_B,
+                &self.slot_b,
+                show_meta,
+                max_name_chars,
+            );
 
-            if let (Some(a), Some(b)) = (&self.slot_a.loaded, &self.slot_b.loaded) {
-                if a.original_size != b.original_size {
-                    egui::Frame::new()
-                        .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 28))
-                        .stroke(stroke(
-                            1.0,
-                            Color32::from_rgba_unmultiplied(245, 158, 11, 90),
-                        ))
-                        .corner_radius(RADIUS_CONTROL)
-                        .inner_margin(egui::Margin::symmetric(5, 0))
-                        .show(ui, |ui| {
-                            ui.label(
-                                egui::RichText::new("Distinta res.")
-                                    .size(10.5)
-                                    .color(COLOR_ACCENT_B),
-                            );
-                        });
+            if show_res_badge {
+                if let (Some(a), Some(b)) = (&self.slot_a.loaded, &self.slot_b.loaded) {
+                    if a.original_size != b.original_size {
+                        egui::Frame::new()
+                            .fill(Color32::from_rgba_unmultiplied(245, 158, 11, 28))
+                            .stroke(stroke(
+                                1.0,
+                                Color32::from_rgba_unmultiplied(245, 158, 11, 90),
+                            ))
+                            .corner_radius(RADIUS_CONTROL)
+                            .inner_margin(egui::Margin::symmetric(5, 0))
+                            .show(ui, |ui| {
+                                ui.label(
+                                    egui::RichText::new("Distinta res.")
+                                        .size(10.5)
+                                        .color(COLOR_ACCENT_B),
+                                );
+                            });
+                    }
                 }
             }
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(err) = &self.status_error {
                     ui.label(
-                        egui::RichText::new(err)
+                        egui::RichText::new(truncate_str(err, max_name_chars + 10))
                             .size(11.0)
                             .color(Color32::from_rgb(248, 113, 113)),
                     );
                 } else {
+                    let div_text = if short_div {
+                        format!("{:.0}%", self.split_ratio * 100.0)
+                    } else {
+                        format!("División {:.0}%", self.split_ratio * 100.0)
+                    };
                     ui.label(
-                        egui::RichText::new(format!("División {:.0}%", self.split_ratio * 100.0))
+                        egui::RichText::new(div_text)
                             .size(11.0)
                             .color(COLOR_TEXT_MUTED),
                     );
