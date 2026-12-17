@@ -17,8 +17,6 @@
 
 </div>
 
----
-
 ## Why
 
 **slidrs** lets you inspect pixel-by-pixel differences between two images using an interactive split slider (**A / B**). It is built for workflows where every detail matters:
@@ -27,8 +25,6 @@
 - **3D renders and UI design:** validate lighting, shading, or pixel-perfect layout iterations.
 - **Web compression:** evaluate visual loss across formats (`PNG`, `JPEG`, `WebP`, etc.) with file sizes visible at a glance.
 
----
-
 ## Features
 
 - **Flexible comparison:** switch between horizontal and vertical split, swap images, or center the divider in one click.
@@ -36,8 +32,6 @@
 - **Fast image loading:** open multiple folders at once, filter by name, drag and drop files, or paste directly with `Ctrl+V`.
 - **Clean, neutral interface:** dark, tint-free background that preserves accurate colors, auto-hiding bars, and true fullscreen mode.
 - **Picks up where you left off:** optionally remembers your open folders, A/B selection, and window size for next time.
-
----
 
 ## Usage and Shortcuts
 
@@ -56,8 +50,6 @@
 
 **Supported formats:** `PNG`, `JPEG`, `WebP`, `BMP`, `GIF`, `TIFF`, `ICO`.
 
----
-
 ## Performance
 
 **slidrs** compiles directly to native machine code with OpenGL GPU rendering (`eframe`/`egui` + Win32/DWM):
@@ -71,8 +63,6 @@
 | **Runtime dependencies** | None (0% Electron, 0% Chromium, 0% Node.js) |
 
 When browsing folders with dozens or hundreds of images, heavy decoding runs off the UI thread and stale requests are automatically canceled, keeping the slider responsive at all times.
-
----
 
 ## Building from source
 
@@ -90,8 +80,6 @@ The executable is output to `target/release/slidrs.exe`. You can also open folde
 slidrs.exe "C:\path\to\my_images"
 slidrs.exe "before.png" "after.png"
 ```
-
----
 
 ## Project structure
 
@@ -111,8 +99,6 @@ assets/
 ├── icon.ico     # Multi-resolution icon (16–256 px) embedded via build.rs
 └── demo.gif     # Animated capture for the README
 ```
-
----
 
 ## License
 
