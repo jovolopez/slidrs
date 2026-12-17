@@ -4,6 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      upload_linux_binary:
+        description: "Build and upload Linux x64 release binary as a workflow artifact"
+        required: false
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -51,3 +58,16 @@ jobs:
 
       - name: Run tests
         run: cargo test --locked
+
+      - name: Build Linux release binary (manual dispatch)
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.upload_linux_binary
+        run: cargo build --release --locked
+
+      - name: Upload Linux release artifact (manual dispatch)
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.upload_linux_binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: slidrs-linux-x64
+          path: target/release/slidrs
+          retention-days: 7
+          if-no-files-found: error
