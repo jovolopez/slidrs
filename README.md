@@ -7,7 +7,7 @@
 **Native, lightweight, and minimalist visual image comparator written in Rust.**
 
 ![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange?style=flat-square&logo=rust&logoColor=white)
-![Native](https://img.shields.io/badge/Native-Win32%20%2B%20OpenGL-222226?style=flat-square)
+![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-222226?style=flat-square)
 ![Size](https://img.shields.io/badge/Binary-~6.3%20MB-222226?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-222226?style=flat-square)
 
@@ -32,6 +32,7 @@
 - **Fast image loading:** open multiple folders at once, filter by name, drag and drop files, or paste directly with `Ctrl+V`.
 - **Clean, neutral interface:** dark, tint-free background that preserves accurate colors, auto-hiding bars, and true fullscreen mode.
 - **Picks up where you left off:** optionally remembers your open folders, A/B selection, and window size for next time.
+- **Multilingual UI:** English (default) and Spanish selectable live from the menu, backed by compile-time checked translations.
 
 ## Usage and Shortcuts
 
@@ -52,11 +53,11 @@
 
 ## Performance
 
-**slidrs** compiles directly to native machine code with OpenGL GPU rendering (`eframe`/`egui` + Win32/DWM):
+**slidrs** compiles directly to native machine code with OpenGL GPU rendering (`eframe`/`egui` on Windows and Linux):
 
 | Metric | slidrs |
 | :--- | :--- |
-| **Release binary** | **~6.3 MB** (single portable executable, no installer or DLLs) |
+| **Release binary** | **~6.3 MB** on Windows / **~10.7 MB** on Linux (single portable executable, no installer) |
 | **Cold start** | **~0.5 s** to interactive window |
 | **Memory usage (2 images + library)** | **~50 MB RAM** |
 | **Decoding and thumbnails** | Dedicated background threads with atomic generation-based cancellation |
@@ -64,9 +65,15 @@
 
 When browsing folders with dozens or hundreds of images, heavy decoding runs off the UI thread and stale requests are automatically canceled, keeping the slider responsive at all times.
 
+## Download
+
+Prebuilt portable binaries for **Windows (x64 & ARM64)** and **Linux (x64 & ARM64)** are available on the [Releases](https://github.com/jovolopez/slidrs/releases) page.
+
 ## Building from source
 
-Requires [Rust](https://www.rust-lang.org/) `>= 1.88` (2024 edition) and the Windows SDK (`rc.exe` to embed the executable icon):
+Requires [Rust](https://www.rust-lang.org/) `>= 1.88` (2024 edition):
+- **Windows:** Windows SDK (`rc.exe` to embed the executable icon).
+- **Linux (Debian/Ubuntu):** `sudo apt install pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev`
 
 ```bash
 git clone https://github.com/jovolopez/slidrs.git
@@ -74,11 +81,11 @@ cd slidrs
 cargo build --release
 ```
 
-The executable is output to `target/release/slidrs.exe`. You can also open folders or images directly from the command line:
+The executable is output to `target/release/slidrs.exe` (Windows) or `target/release/slidrs` (Linux). You can also open folders or images directly from the command line:
 
 ```bash
-slidrs.exe "C:\path\to\my_images"
-slidrs.exe "before.png" "after.png"
+slidrs "path/to/my_images"
+slidrs "before.png" "after.png"
 ```
 
 ## Project structure
