@@ -191,6 +191,8 @@ impl SlidrsApp {
                     ),
                 };
 
+                let t = self.strings();
+
                 // Image A
                 if let Some(img_a) = &self.slot_a.loaded {
                     let sz = img_a.texture.size_vec2();
@@ -198,7 +200,8 @@ impl SlidrsApp {
                     let rect_a = fit_aspect_rect(frame_rect, aspect);
                     draw_uv_clipped_image(&painter, &img_a.texture, rect_a, clip_a);
                 } else {
-                    let msg = self.slot_a.error.as_deref().unwrap_or("Sin imagen A");
+                    let err_msg = self.slot_a.error.as_ref().map(|e| e.message(t));
+                    let msg = err_msg.as_deref().unwrap_or(t.canvas_no_image_a);
                     draw_missing_side_hint(
                         &painter,
                         frame_rect.intersect(clip_a),
@@ -214,7 +217,8 @@ impl SlidrsApp {
                     let rect_b = fit_aspect_rect(frame_rect, aspect);
                     draw_uv_clipped_image(&painter, &img_b.texture, rect_b, clip_b);
                 } else {
-                    let msg = self.slot_b.error.as_deref().unwrap_or("Sin imagen B");
+                    let err_msg = self.slot_b.error.as_ref().map(|e| e.message(t));
+                    let msg = err_msg.as_deref().unwrap_or(t.canvas_no_image_b);
                     draw_missing_side_hint(
                         &painter,
                         frame_rect.intersect(clip_b),
@@ -253,9 +257,16 @@ impl SlidrsApp {
                 }
 
                 if self.slot_a.loading || self.slot_b.loading {
+                    let font = FontId::proportional(11.5);
+                    let galley = painter.layout_no_wrap(
+                        t.canvas_loading_image.to_string(),
+                        font,
+                        Color32::WHITE,
+                    );
+                    let pill_w = (galley.size().x + 28.0).max(116.0);
                     let pill = Rect::from_center_size(
                         pos2(canvas_rect.center().x, canvas_rect.min.y + 28.0),
-                        vec2(138.0, 26.0),
+                        vec2(pill_w, 26.0),
                     );
                     painter.rect_filled(
                         pill,
@@ -268,11 +279,12 @@ impl SlidrsApp {
                         stroke(1.0, COLOR_BORDER),
                         StrokeKind::Inside,
                     );
-                    painter.text(
-                        pill.center(),
-                        egui::Align2::CENTER_CENTER,
-                        "Cargando imagen...",
-                        FontId::proportional(11.5),
+                    painter.galley(
+                        pos2(
+                            pill.center().x - galley.size().x * 0.5,
+                            pill.center().y - galley.size().y * 0.5,
+                        ),
+                        galley,
                         Color32::WHITE,
                     );
                 }

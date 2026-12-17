@@ -1,3 +1,4 @@
+use crate::i18n::Language;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,6 +10,7 @@ pub enum SavedSplitAxis {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppConfig {
+    pub language: Language,
     pub auto_hide_bars: bool,
     pub show_sidebar: bool,
     pub show_labels: bool,
@@ -34,6 +36,7 @@ pub struct AppConfig {
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
+            language: Language::default(),
             auto_hide_bars: false,
             show_sidebar: true,
             show_labels: false,
@@ -130,6 +133,7 @@ impl AppConfig {
     pub fn serialize(&self) -> String {
         let mut out = String::new();
         out.push_str("# slidrs configuration\n");
+        out.push_str(&format!("language={}\n", self.language.code()));
         out.push_str(&format!("auto_hide_bars={}\n", self.auto_hide_bars));
         out.push_str(&format!("show_sidebar={}\n", self.show_sidebar));
         out.push_str(&format!("show_labels={}\n", self.show_labels));
@@ -193,6 +197,11 @@ impl AppConfig {
             let key = key.trim();
             let val = val.trim();
             match key {
+                "language" => {
+                    if let Some(lang) = Language::from_code(val) {
+                        cfg.language = lang;
+                    }
+                }
                 "auto_hide_bars" => {
                     if let Ok(b) = val.parse::<bool>() {
                         cfg.auto_hide_bars = b;
@@ -290,6 +299,7 @@ mod tests {
     #[test]
     fn round_trip_config_with_window_and_folders() {
         let cfg = AppConfig {
+            language: Language::Es,
             auto_hide_bars: true,
             show_sidebar: false,
             show_labels: true,
@@ -367,5 +377,17 @@ mod tests {
         assert!(primary.is_file());
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn missing_or_unknown_language_defaults_to_english() {
+        let legacy_ini = "auto_hide_bars=true\n";
+        assert_eq!(AppConfig::parse(legacy_ini).language, Language::En);
+
+        let unknown_ini = "language=xx\n";
+        assert_eq!(AppConfig::parse(unknown_ini).language, Language::En);
+
+        let regional_ini = "language=es-AR\n";
+        assert_eq!(AppConfig::parse(regional_ini).language, Language::Es);
     }
 }

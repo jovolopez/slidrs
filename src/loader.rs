@@ -1,3 +1,4 @@
+use crate::i18n::Strings;
 use eframe::egui;
 use image::imageops::FilterType;
 use std::cmp::Ordering;
@@ -24,6 +25,25 @@ pub struct ScannedImage {
     pub file_size: u64,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadError {
+    ReadFolder(String),
+    OpenFile(String),
+    UnrecognizedFormat(String),
+    DecodeImage(String),
+}
+
+impl LoadError {
+    pub fn message(&self, t: &Strings) -> String {
+        match self {
+            LoadError::ReadFolder(e) => t.err_read_folder(e),
+            LoadError::OpenFile(e) => t.err_open_file(e),
+            LoadError::UnrecognizedFormat(e) => t.err_unrecognized_format(e),
+            LoadError::DecodeImage(e) => t.err_decode_image(e),
+        }
+    }
+}
+
 pub enum WorkerEvent {
     ThumbnailReady {
         generation: u64,
@@ -46,7 +66,7 @@ pub enum WorkerEvent {
     FullImageFailed {
         slot: Slot,
         generation: u64,
-        error: String,
+        error: LoadError,
     },
 }
 
@@ -423,8 +443,8 @@ pub fn read_clipboard_paths_os() -> (Vec<PathBuf>, bool) {
     (Vec::new(), false)
 }
 
-pub fn scan_folder_images(folder: &Path) -> Result<Vec<ScannedImage>, String> {
-    let entries = fs::read_dir(folder).map_err(|e| format!("No se pudo leer la carpeta: {e}"))?;
+pub fn scan_folder_images(folder: &Path) -> Result<Vec<ScannedImage>, LoadError> {
+    let entries = fs::read_dir(folder).map_err(|e| LoadError::ReadFolder(e.to_string()))?;
     let mut images = Vec::new();
 
     for entry in entries.flatten() {
@@ -434,9 +454,8 @@ pub fn scan_folder_images(folder: &Path) -> Result<Vec<ScannedImage>, String> {
         }
         let name = path
             .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("imagen")
-            .to_string();
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "image".to_string());
         let file_size = entry.metadata().map(|m| m.len()).unwrap_or(0);
         images.push(ScannedImage {
             path,
@@ -449,14 +468,14 @@ pub fn scan_folder_images(folder: &Path) -> Result<Vec<ScannedImage>, String> {
     Ok(images)
 }
 
-fn load_full_color_image(path: &Path) -> Result<(egui::ColorImage, (u32, u32)), String> {
+fn load_full_color_image(path: &Path) -> Result<(egui::ColorImage, (u32, u32)), LoadError> {
     let reader = image::ImageReader::open(path)
-        .map_err(|e| format!("Error al abrir archivo: {e}"))?
+        .map_err(|e| LoadError::OpenFile(e.to_string()))?
         .with_guessed_format()
-        .map_err(|e| format!("Formato no reconocido: {e}"))?;
+        .map_err(|e| LoadError::UnrecognizedFormat(e.to_string()))?;
     let img = reader
         .decode()
-        .map_err(|e| format!("Error al decodificar imagen: {e}"))?;
+        .map_err(|e| LoadError::DecodeImage(e.to_string()))?;
 
     let original_size = (img.width(), img.height());
 
@@ -477,14 +496,14 @@ fn load_full_color_image(path: &Path) -> Result<(egui::ColorImage, (u32, u32)), 
 fn load_thumbnail_color_image(
     path: &Path,
     max_dim: u32,
-) -> Result<(egui::ColorImage, (u32, u32)), String> {
+) -> Result<(egui::ColorImage, (u32, u32)), LoadError> {
     let reader = image::ImageReader::open(path)
-        .map_err(|e| format!("Error al abrir archivo: {e}"))?
+        .map_err(|e| LoadError::OpenFile(e.to_string()))?
         .with_guessed_format()
-        .map_err(|e| format!("Formato no reconocido: {e}"))?;
+        .map_err(|e| LoadError::UnrecognizedFormat(e.to_string()))?;
     let img = reader
         .decode()
-        .map_err(|e| format!("Error al decodificar imagen: {e}"))?;
+        .map_err(|e| LoadError::DecodeImage(e.to_string()))?;
 
     let original_size = (img.width(), img.height());
     let thumb = if img.width() > max_dim || img.height() > max_dim {

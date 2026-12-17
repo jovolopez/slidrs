@@ -1,5 +1,6 @@
 use crate::app::{LibraryItem, SlotState, SplitAxis};
 use crate::canvas::fit_aspect_rect;
+use crate::i18n::Strings;
 use crate::loader::{Slot, format_file_size};
 use crate::theme::*;
 use eframe::egui::{
@@ -160,6 +161,92 @@ pub(crate) fn menu_toggle_row(ui: &mut egui::Ui, label: &str, checked: bool) -> 
     };
     ui.painter()
         .circle_filled(pos2(knob_x, sw_rect.center().y), 4.5, knob_col);
+
+    resp.clicked()
+}
+
+pub(crate) fn menu_language_row(
+    ui: &mut egui::Ui,
+    label: &str,
+    current_value: &str,
+    expanded: bool,
+) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 28.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        ui.painter()
+            .rect_filled(rect, RADIUS_CONTROL, COLOR_BG_CARD_HOVER);
+    }
+
+    let p = ui.painter();
+    p.text(
+        pos2(rect.min.x + 8.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        FontId::proportional(12.0),
+        COLOR_TEXT_PRIMARY,
+    );
+
+    let val_col = if resp.hovered() || expanded {
+        COLOR_TEXT_PRIMARY
+    } else {
+        COLOR_TEXT_SECONDARY
+    };
+    p.text(
+        pos2(rect.max.x - 20.0, rect.center().y),
+        egui::Align2::RIGHT_CENTER,
+        current_value,
+        FontId::proportional(11.5),
+        val_col,
+    );
+
+    // Crisp vector chevron (avoids missing-glyph issues across system fonts)
+    let cx = rect.max.x - 11.0;
+    let cy = rect.center().y;
+    let chev_pts = if expanded {
+        vec![
+            pos2(cx - 3.0, cy - 1.5),
+            pos2(cx, cy + 2.0),
+            pos2(cx + 3.0, cy - 1.5),
+        ]
+    } else {
+        vec![
+            pos2(cx - 1.5, cy - 3.0),
+            pos2(cx + 2.0, cy),
+            pos2(cx - 1.5, cy + 3.0),
+        ]
+    };
+    p.add(Shape::line(chev_pts, stroke(1.25, val_col)));
+
+    resp.clicked()
+}
+
+pub(crate) fn menu_language_option(ui: &mut egui::Ui, name: &str, selected: bool) -> bool {
+    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+        ui.painter()
+            .rect_filled(rect, RADIUS_CONTROL, COLOR_BG_CARD_HOVER);
+    } else if selected {
+        ui.painter()
+            .rect_filled(rect, RADIUS_CONTROL, COLOR_BG_CARD);
+    }
+
+    let p = ui.painter();
+    if selected {
+        p.circle_filled(pos2(rect.min.x + 12.0, rect.center().y), 2.5, COLOR_ACCENT_A);
+    }
+    p.text(
+        pos2(rect.min.x + 22.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        name,
+        FontId::proportional(11.5),
+        if selected || resp.hovered() {
+            COLOR_TEXT_PRIMARY
+        } else {
+            COLOR_TEXT_SECONDARY
+        },
+    );
 
     resp.clicked()
 }
@@ -512,14 +599,14 @@ pub(crate) fn pill_text_button(
     resp
 }
 
-pub(crate) fn compact_add_folder_button(ui: &mut egui::Ui) -> egui::Response {
+pub(crate) fn compact_add_folder_button(ui: &mut egui::Ui, label: &str) -> egui::Response {
     let font = FontId::proportional(11.0);
     let pad_x = 8.0_f32;
     let icon_w = 12.5_f32;
     let gap = 5.0_f32;
     let text_w = ui
         .painter()
-        .layout_no_wrap("Abrir".to_string(), font.clone(), COLOR_TEXT_SECONDARY)
+        .layout_no_wrap(label.to_string(), font.clone(), COLOR_TEXT_SECONDARY)
         .size()
         .x;
     let total_w = (pad_x + icon_w + gap + text_w + pad_x).ceil();
@@ -568,7 +655,7 @@ pub(crate) fn compact_add_folder_button(ui: &mut egui::Ui) -> egui::Response {
         p.text(
             pos2(rect.min.x + pad_x + icon_w + gap, rect.center().y + 0.3),
             egui::Align2::LEFT_CENTER,
-            "Abrir",
+            label,
             font,
             fg,
         );
@@ -752,7 +839,7 @@ pub(crate) fn add_chip_button(ui: &mut egui::Ui) -> egui::Response {
     resp
 }
 
-pub(crate) fn draw_search_bar(ui: &mut egui::Ui, query: &mut String) {
+pub(crate) fn draw_search_bar(ui: &mut egui::Ui, query: &mut String, t: &Strings) {
     egui::Frame::new()
         .fill(COLOR_BG_GROUP)
         .stroke(stroke(1.0, COLOR_BORDER_SOFT))
@@ -781,7 +868,7 @@ pub(crate) fn draw_search_bar(ui: &mut egui::Ui, query: &mut String) {
                 ui.add(
                     egui::TextEdit::singleline(query)
                         .frame(false)
-                        .hint_text("Filtrar imágenes...")
+                        .hint_text(t.search_placeholder)
                         .desired_width(avail),
                 );
 
@@ -804,7 +891,7 @@ pub(crate) fn draw_search_bar(ui: &mut egui::Ui, query: &mut String) {
                         [cc + vec2(-3.0, 3.0), cc + vec2(3.0, -3.0)],
                         stroke(1.3, fg),
                     );
-                    if resp.on_hover_text("Limpiar filtro").clicked() {
+                    if resp.on_hover_text(t.tip_clear_filter).clicked() {
                         query.clear();
                     }
                 }
@@ -818,15 +905,27 @@ pub(crate) enum ThumbClick {
     Direct(Slot),
 }
 
+pub(crate) struct ThumbCardSpec {
+    pub(crate) card_w: f32,
+    pub(crate) thumb_h: f32,
+    pub(crate) is_a: bool,
+    pub(crate) is_b: bool,
+    pub(crate) show_folder_dot: bool,
+}
+
 pub(crate) fn draw_thumbnail_card(
     ui: &mut egui::Ui,
     item: &LibraryItem,
-    card_w: f32,
-    thumb_h: f32,
-    is_a: bool,
-    is_b: bool,
-    show_folder_dot: bool,
+    spec: ThumbCardSpec,
+    t: &Strings,
 ) -> Option<ThumbClick> {
+    let ThumbCardSpec {
+        card_w,
+        thumb_h,
+        is_a,
+        is_b,
+        show_folder_dot,
+    } = spec;
     let footer_h = 25.0;
     let total_h = thumb_h + footer_h;
     let (card_rect, card_resp) = ui.allocate_exact_size(vec2(card_w, total_h), Sense::click());
@@ -906,7 +1005,7 @@ pub(crate) fn draw_thumbnail_card(
             p.text(
                 thumb_box.center(),
                 egui::Align2::CENTER_CENTER,
-                "Error",
+                t.thumb_error,
                 FontId::proportional(11.0),
                 Color32::from_rgb(239, 68, 68),
             );
@@ -1038,12 +1137,11 @@ pub(crate) fn draw_thumbnail_card(
         .dimensions
         .map(|(w, h)| format!("{}x{} px  ·  ", w, h))
         .unwrap_or_default();
-    let tip = format!(
-        "{}\nCarpeta: {}\n{}{}",
-        item.name,
-        item.folder_name,
-        dim_line,
-        format_file_size(item.file_size),
+    let tip = t.thumb_tooltip(
+        &item.name,
+        &item.folder_name,
+        &dim_line,
+        &format_file_size(item.file_size),
     );
     card_resp.on_hover_text(tip);
 
@@ -1057,6 +1155,7 @@ pub(crate) fn draw_slot_status(
     state: &SlotState,
     show_meta: bool,
     max_name_chars: usize,
+    t: &Strings,
 ) {
     let (dot_rect, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
     ui.painter()
@@ -1070,11 +1169,13 @@ pub(crate) fn draw_slot_status(
     );
 
     if let Some(err) = &state.error {
+        let msg = err.message(t);
         ui.label(
-            egui::RichText::new(truncate_str(err, max_name_chars))
+            egui::RichText::new(truncate_str(&msg, max_name_chars))
                 .size(11.0)
                 .color(Color32::from_rgb(248, 113, 113)),
-        );
+        )
+        .on_hover_text(msg);
     } else if let Some(img) = &state.loaded {
         let info = if show_meta {
             format!(
@@ -1101,13 +1202,13 @@ pub(crate) fn draw_slot_status(
         ));
     } else if state.loading {
         ui.label(
-            egui::RichText::new("Cargando...")
+            egui::RichText::new(t.status_loading)
                 .size(11.0)
                 .color(COLOR_TEXT_MUTED),
         );
     } else {
         ui.label(
-            egui::RichText::new("Vacío")
+            egui::RichText::new(t.status_empty)
                 .size(11.0)
                 .color(COLOR_TEXT_MUTED),
         );

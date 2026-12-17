@@ -1,12 +1,13 @@
 use crate::app::{SlidrsApp, SplitAxis};
+use crate::i18n::Language;
 use crate::loader::{Slot, parse_pasted_paths};
 use crate::theme::*;
 use crate::widgets::{
-    ThumbClick, WindowBtn, add_chip_button, center_split_button, compact_add_folder_button,
-    draw_search_bar, draw_slot_status, draw_thumbnail_card, folder_chip, fullscreen_icon_button,
-    menu_icon_button, menu_toggle_row, pill_group, pill_text_button, refresh_icon_button,
-    segmented_axis_item, sidebar_icon_button, swap_toolbar_button, tag_icon_button, truncate_str,
-    window_caption_button,
+    ThumbCardSpec, ThumbClick, WindowBtn, add_chip_button, center_split_button,
+    compact_add_folder_button, draw_search_bar, draw_slot_status, draw_thumbnail_card, folder_chip,
+    fullscreen_icon_button, menu_icon_button, menu_language_option, menu_language_row,
+    menu_toggle_row, pill_group, pill_text_button, refresh_icon_button, segmented_axis_item,
+    sidebar_icon_button, swap_toolbar_button, tag_icon_button, truncate_str, window_caption_button,
 };
 use eframe::egui::{
     self, Align, Color32, CornerRadius, FontId, Id, Layout, Rect, Sense, Vec2, pos2, vec2,
@@ -73,6 +74,7 @@ impl SlidrsApp {
     }
 
     fn draw_toolbar_contents(&mut self, ctx: &egui::Context, ui: &mut egui::Ui, bar_rect: Rect) {
+        let t = self.strings();
         let is_fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
         let is_maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
 
@@ -91,23 +93,23 @@ impl SlidrsApp {
                     ui.spacing_mut().item_spacing.x = 0.0;
 
                     if window_caption_button(ui, WindowBtn::Minimize, is_maximized)
-                        .on_hover_text("Minimizar")
+                        .on_hover_text(t.win_minimize)
                         .clicked()
                     {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(true));
                     }
                     if window_caption_button(ui, WindowBtn::Maximize, is_maximized)
                         .on_hover_text(if is_maximized {
-                            "Restaurar"
+                            t.win_restore
                         } else {
-                            "Maximizar"
+                            t.win_maximize
                         })
                         .clicked()
                     {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!is_maximized));
                     }
                     if window_caption_button(ui, WindowBtn::Close, is_maximized)
-                        .on_hover_text("Cerrar")
+                        .on_hover_text(t.win_close)
                         .clicked()
                     {
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
@@ -148,6 +150,7 @@ impl SlidrsApp {
         let show_zoom_pill = avail_w >= 346.0;
         if !show_menu_btn {
             self.menu_open = false;
+            self.language_picker_open = false;
         }
 
         let parent_clip = ui.clip_rect();
@@ -162,7 +165,7 @@ impl SlidrsApp {
 
                 // LEFT: Bare sidebar icon + bare 3-line menu icon
                 if sidebar_icon_button(ui, self.show_sidebar)
-                    .on_hover_text("Mostrar u ocultar librería (Tab)")
+                    .on_hover_text(t.tip_toggle_library)
                     .clicked()
                 {
                     self.show_sidebar = !self.show_sidebar;
@@ -170,11 +173,14 @@ impl SlidrsApp {
                 }
 
                 if show_menu_btn {
-                    let menu_resp = menu_icon_button(ui, self.menu_open).on_hover_text("Menú");
+                    let menu_resp = menu_icon_button(ui, self.menu_open).on_hover_text(t.tip_menu);
                     self.menu_btn_rect = menu_resp.rect;
                     self.menu_anchor = menu_resp.rect.left_bottom() + vec2(0.0, 6.0);
                     if menu_resp.clicked() {
                         self.menu_open = !self.menu_open;
+                        if !self.menu_open {
+                            self.language_picker_open = false;
+                        }
                     }
                 }
 
@@ -188,7 +194,7 @@ impl SlidrsApp {
                             SplitAxis::HorizontalSwipe,
                             self.split_axis == SplitAxis::HorizontalSwipe,
                         )
-                        .on_hover_text("Slider horizontal (Espacio)")
+                        .on_hover_text(t.tip_slider_horizontal)
                         .clicked()
                         {
                             self.split_axis = SplitAxis::HorizontalSwipe;
@@ -200,7 +206,7 @@ impl SlidrsApp {
                             SplitAxis::VerticalSwipe,
                             self.split_axis == SplitAxis::VerticalSwipe,
                         )
-                        .on_hover_text("Slider vertical (Espacio)")
+                        .on_hover_text(t.tip_slider_vertical)
                         .clicked()
                         {
                             self.split_axis = SplitAxis::VerticalSwipe;
@@ -218,14 +224,14 @@ impl SlidrsApp {
                         ui.spacing_mut().item_spacing.x = 2.0;
 
                         if swap_toolbar_button(ui, has_images)
-                            .on_hover_text("Invertir imagen A y B (S)")
+                            .on_hover_text(t.tip_swap_images)
                             .clicked()
                         {
                             self.swap_slots();
                         }
 
                         if center_split_button(ui, has_images)
-                            .on_hover_text("Centrar slider al 50% (5)")
+                            .on_hover_text(t.tip_center_slider)
                             .clicked()
                         {
                             self.split_ratio = 0.5;
@@ -250,7 +256,7 @@ impl SlidrsApp {
                         ui.spacing_mut().item_spacing.x = 1.0;
 
                         if pill_text_button(ui, "-", false, has_images, 20.0)
-                            .on_hover_text("Alejar (-)")
+                            .on_hover_text(t.tip_zoom_out)
                             .clicked()
                         {
                             self.zoom = (self.zoom / 1.25).clamp(0.25, 16.0);
@@ -262,14 +268,14 @@ impl SlidrsApp {
                         let is_fit = (self.zoom - 1.0).abs() < 0.01 && self.pan == Vec2::ZERO;
                         let zoom_label = format!("{:.0}%", self.zoom * 100.0);
                         if pill_text_button(ui, &zoom_label, !is_fit, has_images, 36.0)
-                            .on_hover_text("Restablecer zoom al 100% (R / 0)")
+                            .on_hover_text(t.tip_zoom_reset)
                             .clicked()
                         {
                             self.reset_view();
                         }
 
                         if pill_text_button(ui, "+", false, has_images, 20.0)
-                            .on_hover_text("Acercar (+)")
+                            .on_hover_text(t.tip_zoom_in)
                             .clicked()
                         {
                             self.zoom = (self.zoom * 1.25).clamp(0.25, 16.0);
@@ -284,7 +290,7 @@ impl SlidrsApp {
                         ui.spacing_mut().item_spacing.x = 2.0;
 
                         if tag_icon_button(ui, self.show_labels)
-                            .on_hover_text("Mostrar u ocultar etiquetas A y B (L)")
+                            .on_hover_text(t.tip_toggle_labels)
                             .clicked()
                         {
                             self.show_labels = !self.show_labels;
@@ -293,9 +299,9 @@ impl SlidrsApp {
 
                         if fullscreen_icon_button(ui, is_fullscreen)
                             .on_hover_text(if is_fullscreen {
-                                "Salir de pantalla completa (F11 / Esc)"
+                                t.tip_fullscreen_exit
                             } else {
-                                "Pantalla completa (F11)"
+                                t.tip_fullscreen_enter
                             })
                             .clicked()
                         {
@@ -353,6 +359,7 @@ impl SlidrsApp {
             return;
         }
 
+        let t = self.strings();
         let area_resp = egui::Area::new(Id::new("app_menu_popup"))
             .order(egui::Order::Tooltip)
             .fixed_pos(self.menu_anchor)
@@ -369,16 +376,34 @@ impl SlidrsApp {
                         color: Color32::from_rgba_unmultiplied(0, 0, 0, 140),
                     })
                     .show(ui, |ui| {
-                        ui.set_width(244.0);
+                        // Compute menu width dynamically so longer translations never collide with controls
+                        let row_font = FontId::proportional(12.0);
+                        let toggle_labels = [
+                            t.menu_auto_hide_bars,
+                            t.menu_remember_window,
+                            t.menu_remember_folders,
+                            t.menu_remember_images,
+                        ];
+                        let max_toggle_w = toggle_labels
+                            .iter()
+                            .map(|lbl| {
+                                ui.painter()
+                                    .layout_no_wrap((*lbl).to_string(), row_font.clone(), COLOR_TEXT_PRIMARY)
+                                    .size()
+                                    .x
+                            })
+                            .fold(0.0_f32, f32::max);
+                        let menu_w = (max_toggle_w + 54.0).clamp(244.0, 340.0);
+                        ui.set_width(menu_w);
                         ui.spacing_mut().item_spacing.y = 2.0;
 
-                        // 1. Versión (con ícono de la app a la izquierda de v0.1)
+                        // 1. Version (with app icon left of v0.1)
                         let (ver_rect, _) =
                             ui.allocate_exact_size(vec2(ui.available_width(), 24.0), Sense::hover());
                         ui.painter().text(
                             pos2(ver_rect.min.x + 8.0, ver_rect.center().y),
                             egui::Align2::LEFT_CENTER,
-                            "Versión",
+                            t.menu_version,
                             FontId::proportional(11.5),
                             COLOR_TEXT_MUTED,
                         );
@@ -411,24 +436,24 @@ impl SlidrsApp {
                             );
                         }
 
-                        // 2. Buscar actualizaciones (aún no desarrollado)
+                        // 2. Check for updates (not yet implemented)
                         let (upd_rect, upd_resp) =
                             ui.allocate_exact_size(vec2(ui.available_width(), 26.0), Sense::hover());
                         ui.painter().text(
                             pos2(upd_rect.min.x + 8.0, upd_rect.center().y),
                             egui::Align2::LEFT_CENTER,
-                            "Buscar actualizaciones",
+                            t.menu_check_updates,
                             FontId::proportional(12.0),
                             Color32::from_rgb(98, 98, 106),
                         );
                         ui.painter().text(
                             pos2(upd_rect.max.x - 8.0, upd_rect.center().y),
                             egui::Align2::RIGHT_CENTER,
-                            "Pronto",
+                            t.menu_coming_soon,
                             FontId::proportional(10.0),
                             Color32::from_rgb(86, 86, 94),
                         );
-                        upd_resp.on_hover_text("Aún no desarrollado");
+                        upd_resp.on_hover_text(t.menu_not_implemented);
 
                         // Thin divider
                         let (sep_rect, _) =
@@ -441,12 +466,8 @@ impl SlidrsApp {
                             stroke(1.0, COLOR_BORDER_SOFT),
                         );
 
-                        // 3. Ocultar barras automáticamente
-                        if menu_toggle_row(
-                            ui,
-                            "Ocultar barras automáticamente",
-                            self.auto_hide_bars,
-                        ) {
+                        // 3. Auto-hide bars
+                        if menu_toggle_row(ui, t.menu_auto_hide_bars, self.auto_hide_bars) {
                             self.auto_hide_bars = !self.auto_hide_bars;
                             if self.auto_hide_bars {
                                 self.top_bar_revealed = true;
@@ -454,26 +475,78 @@ impl SlidrsApp {
                             self.save_config();
                         }
 
-                        // 4. Recordar tamaño de ventana
-                        if menu_toggle_row(
-                            ui,
-                            "Recordar tamaño de ventana",
-                            self.remember_window,
-                        ) {
+                        // 4. Remember window size
+                        if menu_toggle_row(ui, t.menu_remember_window, self.remember_window) {
                             self.remember_window = !self.remember_window;
                             self.save_config();
                         }
 
-                        // 5. Recordar carpetas
-                        if menu_toggle_row(ui, "Recordar carpetas", self.remember_folders) {
+                        // 5. Remember folders
+                        if menu_toggle_row(ui, t.menu_remember_folders, self.remember_folders) {
                             self.remember_folders = !self.remember_folders;
                             self.save_config();
                         }
 
-                        // 6. Recordar imágenes
-                        if menu_toggle_row(ui, "Recordar imágenes", self.remember_images) {
+                        // 6. Remember images
+                        if menu_toggle_row(ui, t.menu_remember_images, self.remember_images) {
                             self.remember_images = !self.remember_images;
                             self.save_config();
+                        }
+
+                        // Thin divider before Language selector
+                        let (sep2_rect, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::hover());
+                        ui.painter().line_segment(
+                            [
+                                pos2(sep2_rect.min.x + 4.0, sep2_rect.center().y),
+                                pos2(sep2_rect.max.x - 4.0, sep2_rect.center().y),
+                            ],
+                            stroke(1.0, COLOR_BORDER_SOFT),
+                        );
+
+                        // 7. Language picker (automatically lists all registered Language::ALL entries)
+                        if menu_language_row(
+                            ui,
+                            t.menu_language,
+                            self.language.native_name(),
+                            self.language_picker_open,
+                        ) {
+                            self.language_picker_open = !self.language_picker_open;
+                        }
+
+                        if self.language_picker_open {
+                            let mut chosen: Option<Language> = None;
+                            egui::Frame::new()
+                                .fill(COLOR_BG_GROUP)
+                                .stroke(stroke(1.0, COLOR_BORDER_SOFT))
+                                .corner_radius(RADIUS_CONTROL)
+                                .inner_margin(egui::Margin::same(3))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.spacing_mut().item_spacing.y = 2.0;
+                                    egui::ScrollArea::vertical()
+                                        .max_height(160.0)
+                                        .auto_shrink([false, true])
+                                        .show(ui, |ui| {
+                                            for &lang in Language::ALL {
+                                                let selected = lang == self.language;
+                                                if menu_language_option(
+                                                    ui,
+                                                    lang.native_name(),
+                                                    selected,
+                                                ) {
+                                                    chosen = Some(lang);
+                                                }
+                                            }
+                                        });
+                                });
+                            if let Some(lang) = chosen {
+                                if lang != self.language {
+                                    self.language = lang;
+                                    self.save_config();
+                                }
+                                self.language_picker_open = false;
+                            }
                         }
                     });
             });
@@ -492,6 +565,7 @@ impl SlidrsApp {
         });
         if clicked_outside {
             self.menu_open = false;
+            self.language_picker_open = false;
         }
     }
 
@@ -500,6 +574,7 @@ impl SlidrsApp {
             return;
         }
 
+        let t = self.strings();
         let screen_w = ctx.screen_rect().width();
         let min_sidebar_w = if screen_w < 380.0 { 150.0 } else { 200.0 };
         // Always reserve at least 170px for the top bar so caption buttons (— □ ×) + ◫ never clip
@@ -533,7 +608,7 @@ impl SlidrsApp {
                         if show_title {
                             ui.add(
                                 egui::Label::new(
-                                    egui::RichText::new("LIBRERÍA")
+                                    egui::RichText::new(t.sidebar_library)
                                         .size(11.0)
                                         .strong()
                                         .color(COLOR_TEXT_MUTED),
@@ -562,8 +637,8 @@ impl SlidrsApp {
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
 
-                            let add_resp = compact_add_folder_button(ui)
-                                .on_hover_text("Agregar otra carpeta a la librería (O)");
+                            let add_resp = compact_add_folder_button(ui, t.btn_open)
+                                .on_hover_text(t.tip_add_folder_shortcut);
                             actions_left_x = actions_left_x.min(add_resp.rect.min.x);
                             if add_resp.clicked() {
                                 self.pick_folders_dialog();
@@ -571,7 +646,7 @@ impl SlidrsApp {
 
                             if !self.folders.is_empty() {
                                 let refresh_resp = refresh_icon_button(ui)
-                                    .on_hover_text("Recargar todas las carpetas");
+                                    .on_hover_text(t.tip_reload_folders);
                                 actions_left_x = actions_left_x.min(refresh_resp.rect.min.x);
                                 if refresh_resp.clicked() {
                                     self.refresh_all_folders();
@@ -657,14 +732,14 @@ impl SlidrsApp {
 
                                 if self.folders.len() > 1 {
                                     let all_active = self.active_folder.is_none();
-                                    let label = format!("Todas ({})", self.library.len());
+                                    let label = t.all_folders_chip(self.library.len());
                                     if folder_chip(
                                         ui,
                                         &label,
                                         None,
                                         all_active,
                                         false,
-                                        "Mostrar imágenes de todas las carpetas",
+                                        t.tip_show_all_folders,
                                     )
                                     .clicked
                                     {
@@ -682,11 +757,7 @@ impl SlidrsApp {
                                     };
                                     let label =
                                         format!("{} ({})", truncate_str(&folder.name, 16), folder.count);
-                                    let tip = format!(
-                                        "{}\n{} imágenes\nClic para filtrar · x para quitar",
-                                        folder.path.display(),
-                                        folder.count
-                                    );
+                                    let tip = t.folder_chip_tooltip(&folder.path, folder.count);
                                     let res = folder_chip(ui, &label, dot, is_active, true, &tip);
                                     if res.removed {
                                         remove_key = Some(folder.key.clone());
@@ -697,7 +768,7 @@ impl SlidrsApp {
 
                                 // Subtle inline "+" chip to add another folder effortlessly
                                 if add_chip_button(ui)
-                                    .on_hover_text("Agregar otra carpeta")
+                                    .on_hover_text(t.tip_add_another_folder)
                                     .clicked()
                                 {
                                     want_add = true;
@@ -719,7 +790,7 @@ impl SlidrsApp {
                 ui.add_space(7.0);
 
                 // Integrated search bar (also accepts pasting a full folder path directly)
-                draw_search_bar(ui, &mut self.search_query);
+                draw_search_bar(ui, &mut self.search_query, t);
                 if self.search_query.contains('\\')
                     || self.search_query.contains('/')
                     || self.search_query.contains(':')
@@ -742,7 +813,7 @@ impl SlidrsApp {
                     ui.add_space(20.0);
                     ui.vertical_centered(|ui| {
                         ui.label(
-                            egui::RichText::new("No se encontraron imágenes.")
+                            egui::RichText::new(t.empty_no_images)
                                 .color(COLOR_TEXT_MUTED)
                                 .size(12.5),
                         );
@@ -760,7 +831,7 @@ impl SlidrsApp {
                     ui.add_space(20.0);
                     ui.vertical_centered(|ui| {
                         ui.label(
-                            egui::RichText::new("Sin resultados para el filtro.")
+                            egui::RichText::new(t.empty_no_filter_results)
                                 .color(COLOR_TEXT_MUTED)
                                 .size(12.5),
                         );
@@ -808,11 +879,14 @@ impl SlidrsApp {
                                     match draw_thumbnail_card(
                                         ui,
                                         item,
-                                        card_w,
-                                        thumb_h,
-                                        is_a,
-                                        is_b,
-                                        show_folder_dots,
+                                        ThumbCardSpec {
+                                            card_w,
+                                            thumb_h,
+                                            is_a,
+                                            is_b,
+                                            show_folder_dot: show_folder_dots,
+                                        },
+                                        t,
                                     ) {
                                         Some(ThumbClick::Single) => {
                                             pending_action =
@@ -927,6 +1001,7 @@ impl SlidrsApp {
     }
 
     fn draw_status_bar_contents(&self, ui: &mut egui::Ui) {
+        let t = self.strings();
         let avail_w = ui.available_width();
         let show_meta = avail_w >= 620.0;
         let show_res_badge = avail_w >= 540.0;
@@ -951,6 +1026,7 @@ impl SlidrsApp {
                 &self.slot_a,
                 show_meta,
                 max_name_chars,
+                t,
             );
 
             ui.label(egui::RichText::new("|").size(11.0).color(COLOR_BORDER));
@@ -962,6 +1038,7 @@ impl SlidrsApp {
                 &self.slot_b,
                 show_meta,
                 max_name_chars,
+                t,
             );
 
             if show_res_badge
@@ -977,7 +1054,7 @@ impl SlidrsApp {
                             .inner_margin(egui::Margin::symmetric(5, 0))
                             .show(ui, |ui| {
                                 ui.label(
-                                    egui::RichText::new("Distinta res.")
+                                    egui::RichText::new(t.status_diff_res)
                                         .size(10.5)
                                         .color(COLOR_ACCENT_B),
                                 );
@@ -986,16 +1063,18 @@ impl SlidrsApp {
 
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if let Some(err) = &self.status_error {
+                    let msg = err.message(t);
                     ui.label(
-                        egui::RichText::new(truncate_str(err, max_name_chars + 10))
+                        egui::RichText::new(truncate_str(&msg, max_name_chars + 10))
                             .size(11.0)
                             .color(Color32::from_rgb(248, 113, 113)),
-                    );
+                    )
+                    .on_hover_text(msg);
                 } else {
                     let div_text = if short_div {
                         format!("{:.0}%", self.split_ratio * 100.0)
                     } else {
-                        format!("División {:.0}%", self.split_ratio * 100.0)
+                        t.split_ratio_label(self.split_ratio * 100.0)
                     };
                     ui.label(
                         egui::RichText::new(div_text)

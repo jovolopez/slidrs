@@ -3,6 +3,7 @@
 mod app;
 mod canvas;
 mod config;
+mod i18n;
 mod loader;
 mod theme;
 mod ui_bars;

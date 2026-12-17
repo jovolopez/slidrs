@@ -1,7 +1,9 @@
 use crate::config::{AppConfig, SavedSplitAxis};
+use crate::i18n::{Language, Strings};
 use crate::loader::{
-    ImageLoader, Slot, WorkerEvent, folder_display_name, is_supported_image, natural_cmp,
-    normalize_folder_key, parse_pasted_paths, read_clipboard_paths_os, scan_folder_images,
+    ImageLoader, LoadError, Slot, WorkerEvent, folder_display_name, is_supported_image,
+    natural_cmp, normalize_folder_key, parse_pasted_paths, read_clipboard_paths_os,
+    scan_folder_images,
 };
 use crate::theme::*;
 use crate::widgets::load_small_app_icon_texture;
@@ -59,13 +61,28 @@ pub(crate) struct LoadedFullImage {
     pub(crate) texture: TextureHandle,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum StatusError {
+    Load(LoadError),
+    InvalidClipboard,
+}
+
+impl StatusError {
+    pub(crate) fn message(&self, t: &Strings) -> String {
+        match self {
+            StatusError::Load(err) => err.message(t),
+            StatusError::InvalidClipboard => t.err_invalid_clipboard.to_string(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct SlotState {
     pub(crate) selected_path: Option<PathBuf>,
     pub(crate) loaded: Option<LoadedFullImage>,
     pub(crate) loading: bool,
     pub(crate) pending_gen: u64,
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<LoadError>,
 }
 
 /// Keeps a lightweight snapshot of Slot A before a single-click so that if the user
@@ -112,7 +129,9 @@ pub struct SlidrsApp {
 
     pub(crate) show_sidebar: bool,
     pub(crate) show_labels: bool,
+    pub(crate) language: Language,
     pub(crate) menu_open: bool,
+    pub(crate) language_picker_open: bool,
     pub(crate) menu_anchor: Pos2,
     pub(crate) menu_btn_rect: Rect,
     pub(crate) auto_hide_bars: bool,
@@ -129,7 +148,7 @@ pub struct SlidrsApp {
     pub(crate) live_sidebar_width: f32,
     pub(crate) was_maximized_before_fs: bool,
     pub(crate) fs_transition: FullscreenTransition,
-    pub(crate) status_error: Option<String>,
+    pub(crate) status_error: Option<StatusError>,
 }
 
 impl SlidrsApp {
@@ -184,7 +203,9 @@ impl SlidrsApp {
 
             show_sidebar: cfg.show_sidebar,
             show_labels: cfg.show_labels,
+            language: cfg.language,
             menu_open: false,
+            language_picker_open: false,
             menu_anchor: Pos2::ZERO,
             menu_btn_rect: Rect::NOTHING,
             auto_hide_bars: cfg.auto_hide_bars,
@@ -234,8 +255,13 @@ impl SlidrsApp {
         app
     }
 
+    pub(crate) fn strings(&self) -> &'static Strings {
+        self.language.strings()
+    }
+
     fn build_config(&self) -> AppConfig {
         AppConfig {
+            language: self.language,
             auto_hide_bars: self.auto_hide_bars,
             show_sidebar: self.show_sidebar,
             show_labels: self.show_labels,
@@ -338,7 +364,8 @@ impl SlidrsApp {
     }
 
     pub(crate) fn pick_folders_dialog(&mut self) {
-        let mut dialog = rfd::FileDialog::new().set_title("Agregar carpeta(s) a la librería");
+        let t = self.strings();
+        let mut dialog = rfd::FileDialog::new().set_title(t.dialog_add_folders);
         if let Some(dir) = &self.last_dialog_dir {
             dialog = dialog.set_directory(dir);
         }
@@ -364,7 +391,7 @@ impl SlidrsApp {
         let scanned = match scan_folder_images(&folder) {
             Ok(s) => s,
             Err(err) => {
-                self.status_error = Some(err);
+                self.status_error = Some(StatusError::Load(err));
                 return false;
             }
         };
@@ -669,9 +696,8 @@ impl SlidrsApp {
                     }
                     let name = path
                         .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("imagen")
-                        .to_string();
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_else(|| "image".to_string());
                     let tex_name = format!("full_{:?}_{}", slot, generation);
                     let texture = ctx.load_texture(tex_name, image, TextureOptions::LINEAR);
                     state.loaded = Some(LoadedFullImage {
@@ -798,8 +824,7 @@ impl SlidrsApp {
             if !os_paths.is_empty() && self.import_paths(os_paths) {
                 return;
             }
-            self.status_error =
-                Some("No se encontró una carpeta o imagen válida en el portapapeles".into());
+            self.status_error = Some(StatusError::InvalidClipboard);
             return;
         }
 
@@ -808,8 +833,7 @@ impl SlidrsApp {
             if !os_paths.is_empty() {
                 self.import_paths(os_paths);
             } else if had_content {
-                self.status_error =
-                    Some("No se encontró una carpeta o imagen válida en el portapapeles".into());
+                self.status_error = Some(StatusError::InvalidClipboard);
             }
         }
     }
@@ -877,6 +901,7 @@ impl SlidrsApp {
         } else if exit_fullscreen {
             if self.menu_open {
                 self.menu_open = false;
+                self.language_picker_open = false;
             } else {
                 let is_fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 if is_fs {
@@ -1134,7 +1159,7 @@ impl eframe::App for SlidrsApp {
             painter.text(
                 screen.center(),
                 egui::Align2::CENTER_CENTER,
-                "Soltá carpetas o imágenes para agregar a la librería",
+                self.strings().drop_overlay_hint,
                 FontId::proportional(19.0),
                 Color32::WHITE,
             );

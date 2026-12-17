@@ -104,7 +104,8 @@ src/
 ├── widgets.rs   # Vector icons and custom controls
 ├── theme.rs     # Neutral dark palette and global styles
 ├── loader.rs    # Async threaded loading, thumbnails, natural sort, and clipboard
-└── config.rs    # Lightweight config.ini persistence (zero dependencies)
+├── config.rs    # Lightweight config.ini persistence (zero dependencies)
+└── i18n/        # Compile-time checked translations (en, es) — easy to extend
 assets/
 ├── icon.svg     # Official vector icon source
 ├── icon.ico     # Multi-resolution icon (16–256 px) embedded via build.rs
