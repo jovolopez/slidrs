@@ -6,10 +6,10 @@
 
 **Native, lightweight, and minimalist visual image comparator written in Rust.**
 
-![Rust](https://img.shields.io/badge/Rust-2024-orange?style=flat-square&logo=rust&logoColor=white)
+![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange?style=flat-square&logo=rust&logoColor=white)
 ![Native](https://img.shields.io/badge/Native-Win32%20%2B%20OpenGL-222226?style=flat-square)
 ![Size](https://img.shields.io/badge/Binary-~6.3%20MB-222226?style=flat-square)
-![No Electron](https://img.shields.io/badge/Electron-0%25-222226?style=flat-square)
+![License](https://img.shields.io/badge/License-MIT-222226?style=flat-square)
 
 <br />
 
@@ -49,7 +49,7 @@
 | Zoom / Pan | Mouse wheel / `+` `-` / right- or middle-click drag |
 | Reset view (100%) | `R`, `F`, `0`, or double-click the canvas |
 | Next / previous in B (or in A) | `←` `→` `↑` `↓` (`Shift` + arrows for A) |
-| Select from thumbnail | Single click = **A** · Double click = **B** (without overwriting A) |
+| Select from thumbnail | Single click = **A** · Right click or double click = **B** (without overwriting A) |
 | Open folders / Paste paths | `O` (`Ctrl+O`) / `Ctrl+V` / drag and drop |
 | Show or hide library / labels | `Tab` / `L` |
 | Fullscreen | `F11` (`Esc` to exit) |
@@ -76,7 +76,7 @@ When browsing folders with dozens or hundreds of images, heavy decoding runs off
 
 ## Building from source
 
-Requires [Rust](https://www.rust-lang.org/) `>= 1.85` (2024 edition) and the Windows SDK (`rc.exe` to embed the executable icon):
+Requires [Rust](https://www.rust-lang.org/) `>= 1.88` (2024 edition) and the Windows SDK (`rc.exe` to embed the executable icon):
 
 ```bash
 git clone https://github.com/jovolopez/slidrs.git
@@ -111,3 +111,9 @@ assets/
 ├── icon.ico     # Multi-resolution icon (16–256 px) embedded via build.rs
 └── demo.gif     # Animated capture for the README
 ```
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
