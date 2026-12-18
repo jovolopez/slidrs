@@ -1,15 +1,14 @@
 use crate::config::{AppConfig, SavedSplitAxis};
 use crate::i18n::{Language, Strings};
 use crate::loader::{
-    ImageLoader, LoadError, Slot, WorkerEvent, folder_display_name, is_supported_image,
-    natural_cmp, normalize_folder_key, parse_pasted_paths, read_clipboard_paths_os,
-    scan_folder_images,
+    ImageLoader, LoadError, Slot, WorkerEvent, build_checkerboard_pixels, folder_display_name,
+    is_supported_image, natural_cmp, normalize_folder_key, parse_pasted_paths,
+    read_clipboard_paths_os, scan_folder_images,
 };
 use crate::theme::*;
-use crate::widgets::load_small_app_icon_texture;
-use eframe::egui::{
-    self, Color32, CornerRadius, CursorIcon, FontId, Id, Key, Pos2, Rect, StrokeKind,
-    TextureHandle, TextureOptions, Vec2, pos2, vec2,
+use rune::{
+    ClipboardContent, Color, Cx, El, FileDialogOptions, Key, KeyEvent, Label, Pixels, TextEdit,
+    Titlebar, Tx, WindowPlacement, col, el, row, text,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -48,7 +47,7 @@ pub(crate) struct LibraryItem {
     pub(crate) name: String,
     pub(crate) file_size: u64,
     pub(crate) dimensions: Option<(u32, u32)>,
-    pub(crate) thumb: Option<TextureHandle>,
+    pub(crate) thumb: Option<Pixels>,
     pub(crate) thumb_failed: bool,
 }
 
@@ -58,7 +57,7 @@ pub(crate) struct LoadedFullImage {
     pub(crate) name: String,
     pub(crate) file_size: u64,
     pub(crate) original_size: (u32, u32),
-    pub(crate) texture: TextureHandle,
+    pub(crate) pixels: Pixels,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,18 +93,16 @@ pub(crate) struct RecentAClick {
     pub(crate) at: Instant,
 }
 
-/// Two-step transition for Windows frameless windows so entering fullscreen from a
-/// maximized state clears WS_MAXIMIZE first (preventing Windows from clamping to the
-/// taskbar work area) and exiting fullscreen restores maximized mode cleanly.
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum FullscreenTransition {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CanvasDragMode {
     None,
-    WaitingUnmaximizeToEnterFs { started: Instant },
-    WaitingExitFsToMaximize { started: Instant },
+    Slider,
+    Pan,
 }
 
 pub struct SlidrsApp {
     pub(crate) loader: ImageLoader,
+    pub(crate) checker_pixels: Pixels,
     pub(crate) folders: Vec<LibraryFolder>,
     pub(crate) next_folder_color: usize,
     pub(crate) active_folder: Option<PathBuf>,
@@ -114,7 +111,7 @@ pub struct SlidrsApp {
     pub(crate) library: Vec<LibraryItem>,
     pub(crate) path_to_index: HashMap<PathBuf, usize>,
     pub(crate) thumb_gen: u64,
-    pub(crate) search_query: String,
+    pub(crate) search_edit: TextEdit,
 
     pub(crate) slot_a: SlotState,
     pub(crate) slot_b: SlotState,
@@ -122,50 +119,47 @@ pub struct SlidrsApp {
 
     pub(crate) split_axis: SplitAxis,
     pub(crate) split_ratio: f32,
-    pub(crate) dragging_slider: bool,
+    pub(crate) canvas_drag_mode: CanvasDragMode,
+    pub(crate) drag_pan_start: [f32; 2],
+    pub(crate) canvas_hover_divider: bool,
+    pub(crate) canvas_size: [f32; 2],
 
     pub(crate) zoom: f32,
-    pub(crate) pan: Vec2,
+    pub(crate) pan: [f32; 2],
 
     pub(crate) show_sidebar: bool,
     pub(crate) show_labels: bool,
     pub(crate) language: Language,
     pub(crate) menu_open: bool,
     pub(crate) language_picker_open: bool,
-    pub(crate) menu_anchor: Pos2,
-    pub(crate) menu_btn_rect: Rect,
     pub(crate) auto_hide_bars: bool,
     pub(crate) top_bar_revealed: bool,
     pub(crate) bottom_bar_revealed: bool,
     pub(crate) remember_window: bool,
     pub(crate) remember_folders: bool,
     pub(crate) remember_images: bool,
-    pub(crate) app_icon_tex: Option<TextureHandle>,
-    pub(crate) saved_window_size: Vec2,
-    pub(crate) saved_window_pos: Option<Pos2>,
+
+    pub(crate) saved_window_size: [f32; 2],
+    pub(crate) saved_window_pos: Option<[f32; 2]>,
     pub(crate) saved_window_maximized: bool,
+    pub(crate) is_fullscreen_cached: bool,
     pub(crate) sidebar_width: f32,
-    pub(crate) live_sidebar_width: f32,
-    pub(crate) was_maximized_before_fs: bool,
-    pub(crate) fs_transition: FullscreenTransition,
+    pub(crate) sidebar_drag_start_w: f32,
+
+    pub(crate) file_dragging: bool,
     pub(crate) status_error: Option<StatusError>,
+    pub(crate) is_headless_scene: bool,
 }
 
 impl SlidrsApp {
-    pub fn new(
-        cc: &eframe::CreationContext<'_>,
-        initial_args: Vec<PathBuf>,
-        cfg: AppConfig,
-    ) -> Self {
-        apply_studio_theme(&cc.egui_ctx);
-
-        let loader = ImageLoader::new(cc.egui_ctx.clone());
+    pub fn new(initial_args: Vec<PathBuf>, cfg: AppConfig, headless: bool) -> Self {
+        let loader = ImageLoader::new();
+        let checker_pixels = build_checkerboard_pixels();
         let saved_folders = cfg.saved_folders;
         let saved_slot_a = cfg.saved_slot_a;
         let saved_slot_b = cfg.saved_slot_b;
-        let app_icon_tex = load_small_app_icon_texture(&cc.egui_ctx);
         let saved_window_pos = match (cfg.window_x, cfg.window_y) {
-            (Some(x), Some(y)) => Some(pos2(x, y)),
+            (Some(x), Some(y)) => Some([x, y]),
             _ => None,
         };
         let split_axis = match cfg.split_axis {
@@ -174,12 +168,14 @@ impl SlidrsApp {
         };
 
         let initial_sidebar_w = if cfg.remember_window {
-            cfg.sidebar_width
+            cfg.sidebar_width.clamp(220.0, 500.0)
         } else {
             282.0
         };
+
         let mut app = Self {
             loader,
+            checker_pixels,
             folders: Vec::new(),
             next_folder_color: 0,
             active_folder: None,
@@ -188,7 +184,7 @@ impl SlidrsApp {
             library: Vec::new(),
             path_to_index: HashMap::new(),
             thumb_gen: 0,
-            search_query: String::new(),
+            search_edit: TextEdit::default(),
 
             slot_a: SlotState::default(),
             slot_b: SlotState::default(),
@@ -196,67 +192,97 @@ impl SlidrsApp {
 
             split_axis,
             split_ratio: 0.5,
-            dragging_slider: false,
+            canvas_drag_mode: CanvasDragMode::None,
+            drag_pan_start: [0.0, 0.0],
+            canvas_hover_divider: false,
+            canvas_size: [900.0, 700.0],
 
             zoom: 1.0,
-            pan: Vec2::ZERO,
+            pan: [0.0, 0.0],
 
             show_sidebar: cfg.show_sidebar,
             show_labels: cfg.show_labels,
             language: cfg.language,
             menu_open: false,
             language_picker_open: false,
-            menu_anchor: Pos2::ZERO,
-            menu_btn_rect: Rect::NOTHING,
             auto_hide_bars: cfg.auto_hide_bars,
             top_bar_revealed: false,
             bottom_bar_revealed: false,
             remember_window: cfg.remember_window,
             remember_folders: cfg.remember_folders,
             remember_images: cfg.remember_images,
-            app_icon_tex,
-            saved_window_size: vec2(cfg.window_width, cfg.window_height),
+
+            saved_window_size: [cfg.window_width, cfg.window_height],
             saved_window_pos,
             saved_window_maximized: cfg.window_maximized,
+            is_fullscreen_cached: false,
             sidebar_width: initial_sidebar_w,
-            live_sidebar_width: initial_sidebar_w,
-            was_maximized_before_fs: false,
-            fs_transition: FullscreenTransition::None,
+            sidebar_drag_start_w: initial_sidebar_w,
+
+            file_dragging: false,
             status_error: None,
+            is_headless_scene: headless,
         };
 
-        if !initial_args.is_empty() {
-            app.handle_initial_paths(initial_args);
-        } else {
-            if app.remember_folders && !saved_folders.is_empty() {
-                for folder in saved_folders {
-                    if folder.is_dir() {
-                        app.add_folder(folder, false);
+        if !headless {
+            app.apply_caption_labels();
+            if !initial_args.is_empty() {
+                app.handle_initial_paths(initial_args);
+            } else {
+                if app.remember_folders && !saved_folders.is_empty() {
+                    for folder in saved_folders {
+                        if folder.is_dir() {
+                            app.add_folder(folder, false);
+                        }
                     }
                 }
-            }
-            let mut restored_any_image = false;
-            if app.remember_images {
-                if let Some(path_a) = saved_slot_a
-                    && path_a.is_file() {
+                let mut restored_any_image = false;
+                if app.remember_images {
+                    if let Some(path_a) = saved_slot_a
+                        && path_a.is_file()
+                    {
                         app.assign_slot(Slot::A, path_a);
                         restored_any_image = true;
                     }
-                if let Some(path_b) = saved_slot_b
-                    && path_b.is_file() {
+                    if let Some(path_b) = saved_slot_b
+                        && path_b.is_file()
+                    {
                         app.assign_slot(Slot::B, path_b);
                         restored_any_image = true;
                     }
-            }
-            if !restored_any_image && !app.library.is_empty() {
-                app.auto_fill_empty_slots();
+                }
+                if !restored_any_image && !app.library.is_empty() {
+                    app.auto_fill_empty_slots();
+                }
             }
         }
         app
     }
 
+    pub fn default_headless() -> Self {
+        Self::new(Vec::new(), AppConfig::default(), true)
+    }
+
     pub(crate) fn strings(&self) -> &'static Strings {
         self.language.strings()
+    }
+
+    pub(crate) fn dragging_slider(&self) -> bool {
+        self.canvas_drag_mode == CanvasDragMode::Slider
+    }
+
+    pub(crate) fn sidebar_width_bounds(window_w: f32) -> (f32, f32) {
+        let min_w = if window_w < 380.0 { 150.0 } else { 200.0 };
+        let max_w = (window_w - 170.0).clamp(min_w, 500.0);
+        (min_w, max_w)
+    }
+
+    pub(crate) fn effective_sidebar_width(&self, window_w: f32) -> f32 {
+        if !self.show_sidebar {
+            return 0.0;
+        }
+        let (min_w, max_w) = Self::sidebar_width_bounds(window_w);
+        self.sidebar_width.clamp(min_w, max_w)
     }
 
     fn build_config(&self) -> AppConfig {
@@ -270,10 +296,10 @@ impl SlidrsApp {
                 SplitAxis::VerticalSwipe => SavedSplitAxis::Vertical,
             },
             remember_window: self.remember_window,
-            window_width: self.saved_window_size.x.clamp(320.0, 7680.0),
-            window_height: self.saved_window_size.y.clamp(240.0, 4320.0),
-            window_x: self.saved_window_pos.map(|p| p.x),
-            window_y: self.saved_window_pos.map(|p| p.y),
+            window_width: self.saved_window_size[0].clamp(320.0, 7680.0),
+            window_height: self.saved_window_size[1].clamp(240.0, 4320.0),
+            window_x: self.saved_window_pos.map(|p| p[0]),
+            window_y: self.saved_window_pos.map(|p| p[1]),
             window_maximized: self.saved_window_maximized,
             sidebar_width: self.sidebar_width.clamp(220.0, 500.0),
             remember_folders: self.remember_folders,
@@ -298,33 +324,40 @@ impl SlidrsApp {
     }
 
     pub(crate) fn save_config(&self) {
+        if self.is_headless_scene {
+            return;
+        }
         self.build_config().save();
     }
 
-    fn track_window_geometry(&mut self, ctx: &egui::Context) {
-        let (is_max, is_fs, inner_rect, outer_rect) = ctx.input(|i| {
-            let vp = i.viewport();
-            (
-                vp.maximized.unwrap_or(false),
-                vp.fullscreen.unwrap_or(false),
-                vp.inner_rect,
-                vp.outer_rect,
-            )
+    pub(crate) fn apply_caption_labels(&self) {
+        let t = self.strings();
+        rune::set_labels(move |label| match label {
+            Label::Minimize => Some(t.win_minimize.into()),
+            Label::Maximize => Some(t.win_maximize.into()),
+            Label::Restore => Some(t.win_restore.into()),
+            Label::Close => Some(t.win_close.into()),
+            _ => None,
         });
+    }
 
-        if !is_fs {
-            self.saved_window_maximized = is_max;
-            if !is_max {
-                if let Some(ir) = inner_rect
-                    && ir.width() >= 320.0 && ir.height() >= 240.0 {
-                        self.saved_window_size = ir.size();
-                    }
-                if let Some(or) = outer_rect {
-                    self.saved_window_pos = Some(or.min);
+    pub(crate) fn update_placement(&mut self, placement: WindowPlacement) {
+        self.is_fullscreen_cached = placement.full_screen;
+
+        if !placement.full_screen {
+            self.saved_window_maximized = placement.maximized;
+            let rect = placement.restore.or_else(|| {
+                (!placement.maximized).then_some((placement.position, placement.content_size))
+            });
+            if let Some(((x, y), (pw, ph))) = rect {
+                let scale = placement.scale.max(0.5) as f32;
+                let w = pw as f32 / scale;
+                let h = ph as f32 / scale;
+                if w >= 320.0 && h >= 240.0 {
+                    self.saved_window_size = [w, h];
                 }
+                self.saved_window_pos = Some([x as f32 / scale, y as f32 / scale]);
             }
-        } else {
-            self.saved_window_maximized = self.was_maximized_before_fs;
         }
     }
 
@@ -363,30 +396,29 @@ impl SlidrsApp {
         }
     }
 
-    pub(crate) fn pick_folders_dialog(&mut self) {
-        let t = self.strings();
-        let mut dialog = rfd::FileDialog::new().set_title(t.dialog_add_folders);
-        if let Some(dir) = &self.last_dialog_dir {
-            dialog = dialog.set_directory(dir);
-        }
-        if let Some(picked) = dialog.pick_folders() {
-            let mut added_any = false;
-            for folder in picked {
-                self.last_dialog_dir = Some(folder.clone());
-                if self.add_folder(folder, false) {
-                    added_any = true;
+    pub(crate) fn open_folders_dialog(&self, tx: &mut Tx) {
+        let mut options = FileDialogOptions::new();
+        options.title = self.strings().dialog_add_folders.to_string();
+        options.directory = self.last_dialog_dir.clone();
+        tx.open_folders(options, |s: &mut SlidrsApp, result, _| {
+            if let Ok(Some(picked)) = result {
+                let mut added_any = false;
+                for folder in picked {
+                    s.last_dialog_dir = Some(folder.clone());
+                    if s.add_folder(folder, false) {
+                        added_any = true;
+                    }
+                }
+                if added_any {
+                    s.auto_fill_empty_slots();
+                    s.save_config();
                 }
             }
-            if added_any {
-                self.auto_fill_empty_slots();
-                self.save_config();
-            }
-        }
+        });
     }
 
     /// Adds a folder to the library (or refreshes it if already added).
-    /// Returns true if the folder was scanned successfully.
-    fn add_folder(&mut self, folder: PathBuf, focus_folder: bool) -> bool {
+    pub(crate) fn add_folder(&mut self, folder: PathBuf, focus_folder: bool) -> bool {
         let key = normalize_folder_key(&folder);
         let scanned = match scan_folder_images(&folder) {
             Ok(s) => s,
@@ -399,8 +431,7 @@ impl SlidrsApp {
         self.status_error = None;
         self.last_dialog_dir = Some(folder.clone());
 
-        // Preserve any already-decoded thumbnails for paths in this folder
-        type PreservedThumb = (Option<TextureHandle>, Option<(u32, u32)>, bool);
+        type PreservedThumb = (Option<Pixels>, Option<(u32, u32)>, bool);
         let mut preserved_thumbs: HashMap<PathBuf, PreservedThumb> = HashMap::new();
 
         let existing_pos = self.folders.iter().position(|f| f.key == key);
@@ -421,7 +452,7 @@ impl SlidrsApp {
             });
             c_idx
         } else {
-            let c_idx = self.next_folder_color % FOLDER_PALETTE.len();
+            let c_idx = self.next_folder_color % FOLDER_PALETTE_LEN;
             self.next_folder_color += 1;
             self.folders.push(LibraryFolder {
                 key: key.clone(),
@@ -451,7 +482,6 @@ impl SlidrsApp {
             });
         }
 
-        // Keep items grouped cleanly by folder order, naturally sorted within each folder
         let folder_order: HashMap<PathBuf, usize> = self
             .folders
             .iter()
@@ -459,8 +489,14 @@ impl SlidrsApp {
             .map(|(i, f)| (f.key.clone(), i))
             .collect();
         self.library.sort_by(|a, b| {
-            let fa = folder_order.get(&a.folder_key).copied().unwrap_or(usize::MAX);
-            let fb = folder_order.get(&b.folder_key).copied().unwrap_or(usize::MAX);
+            let fa = folder_order
+                .get(&a.folder_key)
+                .copied()
+                .unwrap_or(usize::MAX);
+            let fb = folder_order
+                .get(&b.folder_key)
+                .copied()
+                .unwrap_or(usize::MAX);
             fa.cmp(&fb).then_with(|| natural_cmp(&a.name, &b.name))
         });
 
@@ -513,9 +549,10 @@ impl SlidrsApp {
 
     fn auto_fill_empty_slots(&mut self) {
         if self.slot_a.selected_path.is_none()
-            && let Some(first) = self.library.first() {
-                self.assign_slot(Slot::A, first.path.clone());
-            }
+            && let Some(first) = self.library.first()
+        {
+            self.assign_slot(Slot::A, first.path.clone());
+        }
         if self.slot_b.selected_path.is_none() {
             let a_path = self.slot_a.selected_path.as_ref();
             if let Some(second) = self
@@ -547,7 +584,8 @@ impl SlidrsApp {
             Slot::A => &mut self.slot_a,
             Slot::B => &mut self.slot_b,
         };
-        if state.selected_path.as_ref() == Some(&path) && (state.loaded.is_some() || state.loading) {
+        if state.selected_path.as_ref() == Some(&path) && (state.loaded.is_some() || state.loading)
+        {
             return;
         }
         let generation = self.loader.request_full_image(slot, path.clone());
@@ -568,26 +606,27 @@ impl SlidrsApp {
     }
 
     pub(crate) fn handle_card_double_click(&mut self, path: PathBuf) {
-        // If the first click of this double-click just replaced Slot A, restore A cleanly!
         if let Some(recent) = self.recent_a_click.take()
-            && recent.clicked_path == path && recent.at.elapsed() <= Duration::from_millis(850) {
-                match (recent.prev_path, recent.prev_loaded) {
-                    (Some(prev_path), Some(prev_loaded)) if prev_loaded.path == prev_path => {
-                        let cancelled_gen = self.loader.cancel_full_slot(Slot::A);
-                        self.slot_a.selected_path = Some(prev_path);
-                        self.slot_a.loaded = Some(prev_loaded);
-                        self.slot_a.loading = false;
-                        self.slot_a.pending_gen = cancelled_gen;
-                        self.slot_a.error = None;
-                    }
-                    (Some(prev_path), _) => {
-                        self.assign_slot(Slot::A, prev_path);
-                    }
-                    (None, _) => {
-                        self.clear_slot(Slot::A);
-                    }
+            && recent.clicked_path == path
+            && recent.at.elapsed() <= Duration::from_millis(850)
+        {
+            match (recent.prev_path, recent.prev_loaded) {
+                (Some(prev_path), Some(prev_loaded)) if prev_loaded.path == prev_path => {
+                    let cancelled_gen = self.loader.cancel_full_slot(Slot::A);
+                    self.slot_a.selected_path = Some(prev_path);
+                    self.slot_a.loaded = Some(prev_loaded);
+                    self.slot_a.loading = false;
+                    self.slot_a.pending_gen = cancelled_gen;
+                    self.slot_a.error = None;
+                }
+                (Some(prev_path), _) => {
+                    self.assign_slot(Slot::A, prev_path);
+                }
+                (None, _) => {
+                    self.clear_slot(Slot::A);
                 }
             }
+        }
         self.assign_slot(Slot::B, path);
     }
 
@@ -598,11 +637,22 @@ impl SlidrsApp {
 
     pub(crate) fn reset_view(&mut self) {
         self.zoom = 1.0;
-        self.pan = Vec2::ZERO;
+        self.pan = [0.0, 0.0];
+    }
+
+    pub(crate) fn zoom_in(&mut self) {
+        self.zoom = (self.zoom * 1.25).clamp(0.25, 16.0);
+    }
+
+    pub(crate) fn zoom_out(&mut self) {
+        self.zoom = (self.zoom / 1.25).clamp(0.25, 16.0);
+        if (self.zoom - 1.0).abs() < 0.05 {
+            self.reset_view();
+        }
     }
 
     pub(crate) fn filtered_indices(&self) -> Vec<usize> {
-        let q = self.search_query.trim().to_ascii_lowercase();
+        let q = self.search_edit.text.trim().to_ascii_lowercase();
         self.library
             .iter()
             .enumerate()
@@ -649,41 +699,48 @@ impl SlidrsApp {
         self.assign_slot(slot, next_path);
     }
 
-    fn process_worker_events(&mut self, ctx: &egui::Context) {
-        for event in self.loader.poll_events() {
+    pub(crate) fn process_worker_events(&mut self) -> bool {
+        let events = self.loader.poll_events();
+        if events.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        for event in events {
             match event {
                 WorkerEvent::ThumbnailReady {
                     generation,
                     path,
-                    image,
+                    pixels,
                     original_size,
                 } => {
                     if generation != self.thumb_gen {
                         continue;
                     }
                     if let Some(&idx) = self.path_to_index.get(&path)
-                        && let Some(item) = self.library.get_mut(idx) {
-                            let tex_name = format!("thumb_{}_{}", generation, idx);
-                            let handle = ctx.load_texture(tex_name, image, TextureOptions::LINEAR);
-                            item.thumb = Some(handle);
-                            item.dimensions = Some(original_size);
-                            item.thumb_failed = false;
-                        }
+                        && let Some(item) = self.library.get_mut(idx)
+                    {
+                        item.thumb = Some(pixels);
+                        item.dimensions = Some(original_size);
+                        item.thumb_failed = false;
+                        changed = true;
+                    }
                 }
                 WorkerEvent::ThumbnailFailed { generation, path } => {
                     if generation != self.thumb_gen {
                         continue;
                     }
                     if let Some(&idx) = self.path_to_index.get(&path)
-                        && let Some(item) = self.library.get_mut(idx) {
-                            item.thumb_failed = true;
-                        }
+                        && let Some(item) = self.library.get_mut(idx)
+                    {
+                        item.thumb_failed = true;
+                        changed = true;
+                    }
                 }
                 WorkerEvent::FullImageReady {
                     slot,
                     generation,
                     path,
-                    image,
+                    pixels,
                     original_size,
                     file_size,
                 } => {
@@ -698,22 +755,22 @@ impl SlidrsApp {
                         .file_name()
                         .map(|n| n.to_string_lossy().into_owned())
                         .unwrap_or_else(|| "image".to_string());
-                    let tex_name = format!("full_{:?}_{}", slot, generation);
-                    let texture = ctx.load_texture(tex_name, image, TextureOptions::LINEAR);
                     state.loaded = Some(LoadedFullImage {
                         path: path.clone(),
                         name,
                         file_size,
                         original_size,
-                        texture,
+                        pixels,
                     });
                     state.loading = false;
                     state.error = None;
+                    changed = true;
 
                     if let Some(&idx) = self.path_to_index.get(&path)
-                        && let Some(item) = self.library.get_mut(idx) {
-                            item.dimensions = Some(original_size);
-                        }
+                        && let Some(item) = self.library.get_mut(idx)
+                    {
+                        item.dimensions = Some(original_size);
+                    }
                 }
                 WorkerEvent::FullImageFailed {
                     slot,
@@ -729,9 +786,11 @@ impl SlidrsApp {
                     }
                     state.loading = false;
                     state.error = Some(error);
+                    changed = true;
                 }
             }
         }
+        changed
     }
 
     pub(crate) fn import_paths(&mut self, paths: Vec<PathBuf>) -> bool {
@@ -781,395 +840,649 @@ impl SlidrsApp {
         false
     }
 
-    fn handle_dropped_files(&mut self, ctx: &egui::Context) {
-        let dropped: Vec<PathBuf> = ctx.input(|i| {
-            i.raw
-                .dropped_files
-                .iter()
-                .filter_map(|f| f.path.clone())
-                .collect()
-        });
-        if dropped.is_empty() {
+    pub(crate) fn handle_clipboard_paste(&mut self, content: &ClipboardContent) {
+        let files = content.files();
+        if !files.is_empty() && self.import_paths(files.to_vec()) {
             return;
         }
-        self.import_paths(dropped);
-    }
-
-    fn handle_paste(&mut self, ctx: &egui::Context) {
-        if ctx.wants_keyboard_input() {
+        let text = content.text();
+        if !text.trim().is_empty() {
+            let parsed = parse_pasted_paths(text);
+            if !parsed.is_empty() && self.import_paths(parsed) {
+                return;
+            }
+        }
+        // Fallback to OS clipboard (e.g., Windows Explorer CF_HDROP)
+        let (os_paths, had_content) = read_clipboard_paths_os();
+        if !os_paths.is_empty() && self.import_paths(os_paths) {
             return;
         }
-
-        let (pasted_texts, ctrl_v_pressed) = ctx.input(|i| {
-            let mut texts = Vec::new();
-            for ev in &i.events {
-                if let egui::Event::Paste(s) = ev {
-                    texts.push(s.clone());
-                }
-            }
-            let ctrl_v = (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(Key::V);
-            (texts, ctrl_v)
-        });
-
-        if !pasted_texts.is_empty() {
-            let mut paths = Vec::new();
-            for t in &pasted_texts {
-                paths.extend(parse_pasted_paths(t));
-            }
-            if !paths.is_empty() && self.import_paths(paths) {
-                return;
-            }
-            // Fallback to OS clipboard (e.g., Windows Explorer CF_HDROP)
-            let (os_paths, _) = read_clipboard_paths_os();
-            if !os_paths.is_empty() && self.import_paths(os_paths) {
-                return;
-            }
+        if !text.trim().is_empty() || !files.is_empty() || had_content {
             self.status_error = Some(StatusError::InvalidClipboard);
-            return;
         }
+    }
 
-        if ctrl_v_pressed {
-            let (os_paths, had_content) = read_clipboard_paths_os();
-            if !os_paths.is_empty() {
-                self.import_paths(os_paths);
-            } else if had_content {
-                self.status_error = Some(StatusError::InvalidClipboard);
+    pub(crate) fn check_search_pasted_path(&mut self) {
+        let q = &self.search_edit.text;
+        if q.contains('\\') || q.contains('/') || q.contains(':') {
+            let pasted = parse_pasted_paths(q);
+            if pasted.iter().any(|p| p.is_dir()) {
+                self.search_edit = TextEdit::default();
+                self.import_paths(pasted);
             }
         }
     }
 
-    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if ctx.wants_keyboard_input() {
-            return;
+    pub(crate) fn handle_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        if tx.text_focused() {
+            if ev.key == Key::Escape {
+                tx.blur();
+                return true;
+            }
+            return false;
         }
-        let mut toggle_fullscreen = false;
-        let mut exit_fullscreen = false;
-        let mut pref_changed = false;
-        ctx.input(|i| {
-            if i.key_pressed(Key::F11) {
-                toggle_fullscreen = true;
+
+        // Ctrl+O / Cmd+O opens folders dialog
+        if ev.is_command('o') {
+            self.open_folders_dialog(tx);
+            return true;
+        }
+        // Ctrl+V / Cmd+V triggers clipboard paste
+        if ev.is_command('v') {
+            tx.request_paste();
+            return true;
+        }
+
+        match &ev.key {
+            Key::Function(11) => {
+                tx.set_full_screen(!self.is_fullscreen_cached);
+                return true;
             }
-            if i.key_pressed(Key::Escape) {
-                exit_fullscreen = true;
+            Key::Escape => {
+                if self.menu_open {
+                    self.menu_open = false;
+                    self.language_picker_open = false;
+                    return true;
+                }
+                if self.is_fullscreen_cached {
+                    tx.set_full_screen(false);
+                    return true;
+                }
             }
-            if i.key_pressed(Key::Space) {
-                self.split_axis.toggle();
-                pref_changed = true;
-            }
-            if i.key_pressed(Key::S) || i.key_pressed(Key::X) {
-                self.swap_slots();
-            }
-            if i.key_pressed(Key::R) || i.key_pressed(Key::F) || i.key_pressed(Key::Num0) {
-                self.reset_view();
-            }
-            if i.key_pressed(Key::Num5) {
-                self.split_ratio = 0.5;
-            }
-            if i.key_pressed(Key::Tab) {
+            Key::Tab if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => {
                 self.show_sidebar = !self.show_sidebar;
-                pref_changed = true;
+                self.save_config();
+                return true;
             }
-            if i.key_pressed(Key::L) {
-                self.show_labels = !self.show_labels;
-                pref_changed = true;
+            Key::Right | Key::Down => {
+                let target = if ev.mods.shift { Slot::A } else { Slot::B };
+                self.step_slot(target, 1);
+                return true;
             }
-            // Arrows step B by default; Shift+Arrows step A
-            let target_slot = if i.modifiers.shift { Slot::A } else { Slot::B };
-            if i.key_pressed(Key::ArrowRight) || i.key_pressed(Key::ArrowDown) {
-                self.step_slot(target_slot, 1);
+            Key::Left | Key::Up => {
+                let target = if ev.mods.shift { Slot::A } else { Slot::B };
+                self.step_slot(target, -1);
+                return true;
             }
-            if i.key_pressed(Key::ArrowLeft) || i.key_pressed(Key::ArrowUp) {
-                self.step_slot(target_slot, -1);
-            }
-            if i.key_pressed(Key::Plus) || i.key_pressed(Key::Equals) {
-                self.zoom = (self.zoom * 1.25).clamp(0.25, 16.0);
-            }
-            if i.key_pressed(Key::Minus) {
-                self.zoom = (self.zoom / 1.25).clamp(0.25, 16.0);
-                if (self.zoom - 1.0).abs() < 0.05 {
-                    self.reset_view();
+            Key::Text(s) if !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt => {
+                match s.as_str() {
+                    " " => {
+                        self.split_axis.toggle();
+                        self.save_config();
+                        return true;
+                    }
+                    "s" | "S" | "x" | "X" => {
+                        self.swap_slots();
+                        return true;
+                    }
+                    "r" | "R" | "f" | "F" | "0" => {
+                        self.reset_view();
+                        return true;
+                    }
+                    "5" => {
+                        self.split_ratio = 0.5;
+                        return true;
+                    }
+                    "l" | "L" => {
+                        self.show_labels = !self.show_labels;
+                        self.save_config();
+                        return true;
+                    }
+                    "o" | "O" => {
+                        self.open_folders_dialog(tx);
+                        return true;
+                    }
+                    "+" | "=" => {
+                        self.zoom_in();
+                        return true;
+                    }
+                    "-" => {
+                        self.zoom_out();
+                        return true;
+                    }
+                    _ => {}
                 }
             }
-        });
-
-        if pref_changed {
-            self.save_config();
+            _ => {}
         }
+        false
+    }
 
-        if toggle_fullscreen {
-            self.toggle_fullscreen(ctx);
-        } else if exit_fullscreen {
-            if self.menu_open {
-                self.menu_open = false;
-                self.language_picker_open = false;
+    pub(crate) fn update_auto_hide_hover(&mut self, wx: f32, wy: f32, win_w: f32, win_h: f32) {
+        if !self.auto_hide_bars {
+            return;
+        }
+        let sidebar_right = self.effective_sidebar_width(win_w);
+        let want_top = self.menu_open
+            || (!self.dragging_slider()
+                && if wx < sidebar_right - if self.top_bar_revealed { 4.0 } else { 0.0 } {
+                    false
+                } else if self.top_bar_revealed {
+                    wy <= 44.0
+                } else {
+                    wy <= 24.0
+                });
+        let want_bottom = !self.dragging_slider()
+            && if self.bottom_bar_revealed {
+                wy >= win_h - 34.0
+            } else if wx > sidebar_right {
+                wy >= win_h - 24.0
             } else {
-                let is_fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                if is_fs {
-                    self.exit_fullscreen(ctx);
-                }
-            }
-        }
-
-        let open_folder_shortcut =
-            ctx.input(|i| (i.modifiers.ctrl && i.key_pressed(Key::O)) || i.key_pressed(Key::O));
-        if open_folder_shortcut {
-            self.pick_folders_dialog();
-        }
-    }
-
-    pub(crate) fn toggle_fullscreen(&mut self, ctx: &egui::Context) {
-        let is_fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-        if is_fs {
-            self.exit_fullscreen(ctx);
-        } else {
-            self.enter_fullscreen(ctx);
-        }
-    }
-
-    fn enter_fullscreen(&mut self, ctx: &egui::Context) {
-        let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-        if is_max {
-            self.was_maximized_before_fs = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
-            self.fs_transition = FullscreenTransition::WaitingUnmaximizeToEnterFs {
-                started: Instant::now(),
+                wy >= win_h - 3.0
             };
-            ctx.request_repaint();
-        } else {
-            self.was_maximized_before_fs = false;
-            self.fs_transition = FullscreenTransition::None;
-            ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-        }
+        self.top_bar_revealed = want_top;
+        self.bottom_bar_revealed = want_bottom;
     }
 
-    fn exit_fullscreen(&mut self, ctx: &egui::Context) {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
-        if self.was_maximized_before_fs {
-            self.was_maximized_before_fs = false;
-            self.fs_transition = FullscreenTransition::WaitingExitFsToMaximize {
-                started: Instant::now(),
-            };
-            ctx.request_repaint();
-        } else {
-            self.fs_transition = FullscreenTransition::None;
-        }
-    }
+    /// Populates the iconic `demo_photos` pair (`photo_01.png` / `photo_02.png`, 800×600)
+    /// matching `assets/icon.svg` for deterministic README demo GIF capture.
+    #[cfg(feature = "tooling")]
+    pub(crate) fn seed_readme_demo_scene(&mut self) {
+        self.is_headless_scene = true;
+        self.sidebar_width = 228.0;
+        self.folders.clear();
+        self.library.clear();
+        self.path_to_index.clear();
 
-    fn process_fullscreen_transition(&mut self, ctx: &egui::Context) {
-        match self.fs_transition {
-            FullscreenTransition::None => {}
-            FullscreenTransition::WaitingUnmaximizeToEnterFs { started } => {
-                let is_max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
-                if !is_max || started.elapsed() >= Duration::from_millis(250) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
-                    self.fs_transition = FullscreenTransition::None;
-                } else {
-                    ctx.request_repaint();
-                }
-            }
-            FullscreenTransition::WaitingExitFsToMaximize { started } => {
-                let is_fs = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                if !is_fs || started.elapsed() >= Duration::from_millis(250) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
-                    self.fs_transition = FullscreenTransition::None;
-                } else {
-                    ctx.request_repaint();
-                }
-            }
-        }
-    }
-
-    /// Enables smooth 8-direction window resizing on a frameless window.
-    fn handle_frameless_resize(&self, ctx: &egui::Context) {
-        if self.dragging_slider {
-            return;
-        }
-        let (is_max, is_fs, hover_pos, primary_pressed) = ctx.input(|i| {
-            (
-                i.viewport().maximized.unwrap_or(false),
-                i.viewport().fullscreen.unwrap_or(false),
-                i.pointer.hover_pos(),
-                i.pointer.primary_pressed(),
-            )
+        let folder = PathBuf::from("demo_photos");
+        self.folders.push(LibraryFolder {
+            key: folder.clone(),
+            path: folder.clone(),
+            name: "demo_photos".into(),
+            count: 2,
+            color_idx: 0,
         });
-        if is_max || is_fs {
-            return;
-        }
-        let Some(pos) = hover_pos else {
-            return;
-        };
 
-        let r = ctx.screen_rect();
-        let edge = 5.0_f32;
-        let corner = 8.0_f32;
-
-        let on_left = pos.x <= r.min.x + edge;
-        let on_right = pos.x >= r.max.x - edge;
-        let on_top = pos.y <= r.min.y + edge;
-        let on_bottom = pos.y >= r.max.y - edge;
-
-        let near_left = pos.x <= r.min.x + corner;
-        let near_right = pos.x >= r.max.x - corner;
-        let near_top = pos.y <= r.min.y + corner;
-        let near_bottom = pos.y >= r.max.y - corner;
-
-        let dir = if (on_left && near_top) || (on_top && near_left) {
-            Some((egui::ResizeDirection::NorthWest, CursorIcon::ResizeNwSe))
-        } else if (on_right && near_top) || (on_top && near_right) {
-            Some((egui::ResizeDirection::NorthEast, CursorIcon::ResizeNeSw))
-        } else if (on_left && near_bottom) || (on_bottom && near_left) {
-            Some((egui::ResizeDirection::SouthWest, CursorIcon::ResizeNeSw))
-        } else if (on_right && near_bottom) || (on_bottom && near_right) {
-            Some((egui::ResizeDirection::SouthEast, CursorIcon::ResizeNwSe))
-        } else if on_left {
-            Some((egui::ResizeDirection::West, CursorIcon::ResizeHorizontal))
-        } else if on_right {
-            Some((egui::ResizeDirection::East, CursorIcon::ResizeHorizontal))
-        } else if on_top {
-            Some((egui::ResizeDirection::North, CursorIcon::ResizeVertical))
-        } else if on_bottom {
-            Some((egui::ResizeDirection::South, CursorIcon::ResizeVertical))
-        } else {
-            None
-        };
-
-        if let Some((resize_dir, cursor)) = dir {
-            ctx.set_cursor_icon(cursor);
-            if primary_pressed {
-                ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(resize_dir));
+        let demo_dir = std::env::var("SLIDRS_DEMO_DIR")
+            .map(PathBuf::from)
+            .ok()
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(|| PathBuf::from("assets/demo_photos"));
+        let load_or_gen = |filename: &str, dusk: bool| -> (Pixels, Pixels, u64) {
+            let path = demo_dir.join(filename);
+            if let Ok(bytes) = std::fs::read(&path)
+                && let Ok(img) = image::load_from_memory(&bytes)
+            {
+                let rgba = img.to_rgba8();
+                let (w, h) = rgba.dimensions();
+                let full = Pixels::from_rgba(w, h, rgba.into_raw());
+                let thumb_img = img
+                    .resize(220, 220, image::imageops::FilterType::Triangle)
+                    .to_rgba8();
+                let (tw, th) = thumb_img.dimensions();
+                let thumb = Pixels::from_rgba(tw, th, thumb_img.into_raw());
+                return (full, thumb, bytes.len() as u64);
             }
-        }
+            (
+                make_icon_demo_pixels(800, 600, dusk),
+                make_icon_demo_pixels(220, 165, dusk),
+                if dusk { 66_560 } else { 75_776 },
+            )
+        };
+
+        let (img_a_full, img_a_thumb, size_a) = load_or_gen("photo_01.png", false);
+        let (img_b_full, img_b_thumb, size_b) = load_or_gen("photo_02.png", true);
+
+        let p_a = folder.join("photo_01.png");
+        let p_b = folder.join("photo_02.png");
+
+        self.library = vec![
+            LibraryItem {
+                path: p_a.clone(),
+                folder_key: folder.clone(),
+                folder_name: "demo_photos".into(),
+                folder_color_idx: 0,
+                name: "photo_01.png".into(),
+                file_size: size_a,
+                dimensions: Some((800, 600)),
+                thumb: Some(img_a_thumb),
+                thumb_failed: false,
+            },
+            LibraryItem {
+                path: p_b.clone(),
+                folder_key: folder,
+                folder_name: "demo_photos".into(),
+                folder_color_idx: 0,
+                name: "photo_02.png".into(),
+                file_size: size_b,
+                dimensions: Some((800, 600)),
+                thumb: Some(img_b_thumb),
+                thumb_failed: false,
+            },
+        ];
+        self.rebuild_index();
+
+        self.slot_a = SlotState {
+            selected_path: Some(p_a.clone()),
+            loaded: Some(LoadedFullImage {
+                path: p_a,
+                name: "photo_01.png".into(),
+                file_size: size_a,
+                original_size: (800, 600),
+                pixels: img_a_full,
+            }),
+            loading: false,
+            pending_gen: 1,
+            error: None,
+        };
+        self.slot_b = SlotState {
+            selected_path: Some(p_b.clone()),
+            loaded: Some(LoadedFullImage {
+                path: p_b,
+                name: "photo_02.png".into(),
+                file_size: size_b,
+                original_size: (800, 600),
+                pixels: img_b_full,
+            }),
+            loading: false,
+            pending_gen: 1,
+            error: None,
+        };
+        self.show_labels = false;
+        self.split_axis = SplitAxis::HorizontalSwipe;
+        self.split_ratio = 0.5;
+    }
+
+    /// Populates synthetic studio comparison images for headless `--snap` / `--tree` visual checks.
+    #[cfg(feature = "tooling")]
+    pub(crate) fn seed_demo_scene(&mut self) {
+        self.is_headless_scene = true;
+        self.folders.clear();
+        self.library.clear();
+        self.path_to_index.clear();
+
+        let folder_a = PathBuf::from("renders_daylight");
+        let folder_b = PathBuf::from("renders_dusk");
+        self.folders.push(LibraryFolder {
+            key: folder_a.clone(),
+            path: folder_a.clone(),
+            name: "renders_daylight".into(),
+            count: 2,
+            color_idx: 0,
+        });
+        self.folders.push(LibraryFolder {
+            key: folder_b.clone(),
+            path: folder_b.clone(),
+            name: "renders_dusk".into(),
+            count: 2,
+            color_idx: 2,
+        });
+
+        let img_a_full = make_demo_studio_pixels(960, 600, false);
+        let img_b_full = make_demo_studio_pixels(960, 600, true);
+        let img_a_thumb = make_demo_studio_pixels(220, 138, false);
+        let img_b_thumb = make_demo_studio_pixels(220, 138, true);
+        let img_c_thumb = make_demo_accent_pixels(220, 138, [160, 196, 180], [34, 52, 56]);
+        let img_d_thumb = make_demo_accent_pixels(220, 138, [222, 174, 118], [58, 42, 34]);
+
+        let p_a = folder_a.join("studio_daylight_01.png");
+        let p_b = folder_b.join("studio_dusk_02.png");
+        let p_c = folder_a.join("studio_clay_03.png");
+        let p_d = folder_b.join("studio_warm_04.png");
+
+        self.library = vec![
+            LibraryItem {
+                path: p_a.clone(),
+                folder_key: folder_a.clone(),
+                folder_name: "renders_daylight".into(),
+                folder_color_idx: 0,
+                name: "studio_daylight_01.png".into(),
+                file_size: 1_840_320,
+                dimensions: Some((1920, 1200)),
+                thumb: Some(img_a_thumb),
+                thumb_failed: false,
+            },
+            LibraryItem {
+                path: p_c.clone(),
+                folder_key: folder_a.clone(),
+                folder_name: "renders_daylight".into(),
+                folder_color_idx: 0,
+                name: "studio_clay_03.png".into(),
+                file_size: 1_420_000,
+                dimensions: Some((1920, 1200)),
+                thumb: Some(img_c_thumb),
+                thumb_failed: false,
+            },
+            LibraryItem {
+                path: p_b.clone(),
+                folder_key: folder_b.clone(),
+                folder_name: "renders_dusk".into(),
+                folder_color_idx: 2,
+                name: "studio_dusk_02.png".into(),
+                file_size: 2_195_840,
+                dimensions: Some((1920, 1200)),
+                thumb: Some(img_b_thumb),
+                thumb_failed: false,
+            },
+            LibraryItem {
+                path: p_d.clone(),
+                folder_key: folder_b.clone(),
+                folder_name: "renders_dusk".into(),
+                folder_color_idx: 2,
+                name: "studio_warm_04.png".into(),
+                file_size: 1_980_440,
+                dimensions: Some((1920, 1200)),
+                thumb: Some(img_d_thumb),
+                thumb_failed: false,
+            },
+        ];
+        self.rebuild_index();
+
+        self.slot_a = SlotState {
+            selected_path: Some(p_a.clone()),
+            loaded: Some(LoadedFullImage {
+                path: p_a,
+                name: "studio_daylight_01.png".into(),
+                file_size: 1_840_320,
+                original_size: (1920, 1200),
+                pixels: img_a_full,
+            }),
+            loading: false,
+            pending_gen: 1,
+            error: None,
+        };
+        self.slot_b = SlotState {
+            selected_path: Some(p_b.clone()),
+            loaded: Some(LoadedFullImage {
+                path: p_b,
+                name: "studio_dusk_02.png".into(),
+                file_size: 2_195_840,
+                original_size: (1920, 1200),
+                pixels: img_b_full,
+            }),
+            loading: false,
+            pending_gen: 1,
+            error: None,
+        };
     }
 }
 
-impl eframe::App for SlidrsApp {
-    fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.save_config();
-    }
+pub(crate) fn view(s: &SlidrsApp, cx: &mut Cx<SlidrsApp>) -> El {
+    cx.foreground(color_text_primary());
+    cx.caption_color(color_text_secondary());
+    let (win_w, win_h) = cx.window_size();
+    let is_fullscreen = cx.is_full_screen();
+    let show_native_controls = !is_fullscreen && (!s.auto_hide_bars || s.top_bar_revealed);
+    cx.set_titlebar(Titlebar::new(TOP_BAR_HEIGHT).controls(show_native_controls));
+    let sidebar_w = s.effective_sidebar_width(win_w);
 
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.process_worker_events(ctx);
-        self.process_fullscreen_transition(ctx);
-        self.track_window_geometry(ctx);
-        self.handle_dropped_files(ctx);
-        self.handle_paste(ctx);
-        self.handle_shortcuts(ctx);
-        self.handle_frameless_resize(ctx);
+    let main_body = if !s.auto_hide_bars {
+        // Docked studio layout:
+        // Left: full-height resizable sidebar (if open)
+        // Right: top toolbar + comparison canvas
+        // Bottom: full-width status bar
+        let right_col = col()
+            .key("right-pane")
+            .grow(1.0)
+            .min_w(0.0)
+            .h_full()
+            .min_h(0.0)
+            .child(s.ui_toolbar_docked(cx, (win_w - sidebar_w).max(0.0), is_fullscreen))
+            .child(s.ui_comparison_canvas(cx));
 
-        if !self.auto_hide_bars {
-            self.top_bar_revealed = false;
-            self.bottom_bar_revealed = false;
-            self.ui_status_bar_docked(ctx);
-            self.ui_sidebar(ctx, 1.0);
-            self.ui_toolbar_docked(ctx);
-            self.ui_comparison_canvas(ctx);
-        } else {
-            let screen = ctx.screen_rect();
-            let hover = ctx.input(|i| i.pointer.hover_pos());
-            let sidebar_right = if self.show_sidebar {
-                screen.min.x + self.live_sidebar_width
+        let mut upper = row()
+            .key("upper-workspace")
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0);
+        if s.show_sidebar {
+            upper = upper.child(s.ui_sidebar(cx, sidebar_w, true));
+        }
+        upper = upper.child(right_col);
+
+        col()
+            .key("docked-shell")
+            .w_full()
+            .h_full()
+            .child(upper)
+            .child(s.ui_status_bar_docked(win_w))
+    } else {
+        // Auto-hide bars layout:
+        // Canvas spans full height beside the sidebar; top toolbar and bottom status bar slide in as overlays.
+        let mut upper = row()
+            .key("autohide-workspace")
+            .w_full()
+            .h_full()
+            .min_h(0.0);
+        if s.show_sidebar {
+            upper = upper.child(s.ui_sidebar(cx, sidebar_w, s.top_bar_revealed));
+        }
+        upper = upper.child(s.ui_comparison_canvas(cx));
+
+        el()
+            .key("autohide-shell")
+            .w_full()
+            .h_full()
+            .clip_soft(0.0)
+            .child(upper)
+            .child(s.ui_toolbar_overlay(cx, sidebar_w, win_w, is_fullscreen))
+            .child(s.ui_status_bar_overlay(win_w))
+    };
+
+    let mut root = el()
+        .key("slidrs-root")
+        .w_full()
+        .h_full()
+        .fill(color_bg_canvas())
+        .on_pointer_move_local(move |s: &mut SlidrsApp, ev, tx| {
+            if s.auto_hide_bars {
+                let prev_t = s.top_bar_revealed;
+                let prev_b = s.bottom_bar_revealed;
+                s.update_auto_hide_hover(ev.x, ev.y, win_w, win_h);
+                if s.top_bar_revealed == prev_t && s.bottom_bar_revealed == prev_b {
+                    tx.live_only();
+                }
             } else {
-                screen.min.x
-            };
-            let want_top = self.menu_open
-                || (!self.dragging_slider
-                    && hover.is_some_and(|p| {
-                        // Top bar extends only over the viewport area when sidebar is open,
-                        // so hovering the sidebar header (LIBRERÍA / Abrir / ↻) never triggers it.
-                        if p.x < sidebar_right - if self.top_bar_revealed { 4.0 } else { 0.0 } {
-                            false
-                        } else if self.top_bar_revealed {
-                            p.y <= screen.min.y + 44.0
-                        } else {
-                            p.y <= screen.min.y + 24.0
-                        }
-                    }));
-            let want_bottom = !self.dragging_slider
-                && hover.is_some_and(|p| {
-                    if self.bottom_bar_revealed {
-                        p.y >= screen.max.y - 34.0
-                    } else if p.x > sidebar_right {
-                        p.y >= screen.max.y - 24.0
-                    } else {
-                        p.y >= screen.max.y - 3.0
-                    }
-                });
-            self.top_bar_revealed = want_top;
-            self.bottom_bar_revealed = want_bottom;
-
-            let top_raw = ctx.animate_bool_with_time(Id::new("auto_hide_top"), want_top, 0.15);
-            let bottom_raw =
-                ctx.animate_bool_with_time(Id::new("auto_hide_bottom"), want_bottom, 0.15);
-            // Smoothstep easing for silky slide-in / slide-out without opacity-stacking artifacts
-            let top_t = top_raw * top_raw * (3.0 - 2.0 * top_raw);
-            let bottom_t = bottom_raw * bottom_raw * (3.0 - 2.0 * bottom_raw);
-
-            self.ui_sidebar(ctx, top_t);
-            self.ui_comparison_canvas(ctx);
-
-            if top_t > 0.005 {
-                self.ui_toolbar_overlay(ctx, top_t);
+                tx.live_only();
             }
-            if bottom_t > 0.005 {
-                self.ui_status_bar_overlay(ctx, bottom_t);
-            }
-        }
+        })
+        .on_drop_files(|s: &mut SlidrsApp, files, _| {
+            s.file_dragging = false;
+            s.import_paths(files.to_vec());
+        })
+        .on_paste_content(|s: &mut SlidrsApp, content, _| {
+            s.handle_clipboard_paste(content);
+        })
+        .child(main_body);
 
-        self.ui_menu_popup(ctx);
-
-        // Subtle outer border for frameless window when neither maximized nor fullscreen
-        let (is_max, is_fs) = ctx.input(|i| {
-            (
-                i.viewport().maximized.unwrap_or(false),
-                i.viewport().fullscreen.unwrap_or(false),
+    // Anchored menu popup + outside-click scrim
+    if s.menu_open {
+        root = root
+            .child(
+                el()
+                    .key("menu-backdrop")
+                    .anchored_backdrop("menu-btn")
+                    .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                    .hover_passes_below()
+                    .on_background_press(|s: &mut SlidrsApp| {
+                        s.menu_open = false;
+                        s.language_picker_open = false;
+                    }),
             )
-        });
-        if !is_max && !is_fs {
-            let screen = ctx.screen_rect();
-            ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                Id::new("window_border"),
-            ))
-            .rect_stroke(
-                screen,
-                CornerRadius::ZERO,
-                stroke(1.0, COLOR_BORDER),
-                StrokeKind::Inside,
-            );
-        }
-
-        let hovering_files = ctx.input(|i| !i.raw.hovered_files.is_empty());
-        if hovering_files {
-            let screen = ctx.screen_rect();
-            let painter = ctx.layer_painter(egui::LayerId::new(
-                egui::Order::Foreground,
-                Id::new("drop_overlay"),
-            ));
-            painter.rect_filled(
-                screen,
-                CornerRadius::ZERO,
-                Color32::from_rgba_unmultiplied(12, 12, 14, 195),
-            );
-            painter.rect_stroke(
-                screen.shrink(16.0),
-                CornerRadius::same(8),
-                stroke(2.0, COLOR_ACCENT_A),
-                StrokeKind::Inside,
-            );
-            painter.text(
-                screen.center(),
-                egui::Align2::CENTER_CENTER,
-                self.strings().drop_overlay_hint,
-                FontId::proportional(19.0),
-                Color32::WHITE,
-            );
-        }
+            .child(s.ui_menu_popup());
     }
+
+    // OS file-drop overlay
+    if s.file_dragging {
+        root = root.child(
+            el()
+                .key("drop-overlay")
+                .pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0))
+                .fill(rgba(12, 12, 14, 195))
+                .padding(16.0)
+                .child(
+                    el()
+                        .w_full()
+                        .h_full()
+                        .radius(8.0)
+                        .border(2.0, color_accent_a())
+                        .center()
+                        .child(
+                            text(s.strings().drop_overlay_hint)
+                                .font(font_medium(19.0))
+                                .color(Color::WHITE),
+                        ),
+                ),
+        );
+    }
+
+    root
 }
 
 pub fn normalize_cli_paths(args: impl Iterator<Item = String>) -> Vec<PathBuf> {
-    args.skip(1)
-        .map(PathBuf::from)
+    args.map(PathBuf::from)
         .filter(|p| Path::new(p).exists())
         .collect()
+}
+
+#[cfg(feature = "tooling")]
+fn make_icon_demo_pixels(w: u32, h: u32, dusk: bool) -> Pixels {
+    let mut data = vec![0u8; (w * h * 4) as usize];
+    let (c0, c1, c2, circle_rgb) = if dusk {
+        (
+            [142.0_f32, 106.0, 87.0],  // #8E6A57
+            [91.0_f32, 80.0, 79.0],    // #5B504F
+            [40.0_f32, 55.0, 70.0],    // #283746
+            [255.0_f32, 140.0, 0.0],   // #FF8C00
+        )
+    } else {
+        (
+            [235.0_f32, 220.0, 195.0], // #EBDCC3
+            [183.0_f32, 186.0, 180.0], // #B7BAB4
+            [129.0_f32, 152.0, 164.0], // #8198A4
+            [255.0_f32, 255.0, 255.0], // #FFFFFF
+        )
+    };
+    let cx = w as f32 * 0.5;
+    let cy = h as f32 * 0.5;
+    let radius = h as f32 * 0.25;
+    let denom_x = (w.max(2) - 1) as f32;
+    let denom_y = (h.max(2) - 1) as f32;
+
+    for y in 0..h {
+        let fy = y as f32 / denom_y;
+        let dy = y as f32 + 0.5 - cy;
+        for x in 0..w {
+            let fx = x as f32 / denom_x;
+            let t = ((fx + fy) * 0.5).clamp(0.0, 1.0);
+            let (a, b, lt) = if t < 0.5 {
+                (c0, c1, t * 2.0)
+            } else {
+                (c1, c2, (t - 0.5) * 2.0)
+            };
+            let mut r = a[0] + (b[0] - a[0]) * lt;
+            let mut g = a[1] + (b[1] - a[1]) * lt;
+            let mut bl = a[2] + (b[2] - a[2]) * lt;
+
+            let dx = x as f32 + 0.5 - cx;
+            let dist = (dx * dx + dy * dy).sqrt();
+            // Smooth 1px anti-aliased edge on the circle
+            let cov = (radius + 0.5 - dist).clamp(0.0, 1.0);
+            if cov > 0.0 {
+                r = r * (1.0 - cov) + circle_rgb[0] * cov;
+                g = g * (1.0 - cov) + circle_rgb[1] * cov;
+                bl = bl * (1.0 - cov) + circle_rgb[2] * cov;
+            }
+
+            let idx = ((y * w + x) * 4) as usize;
+            data[idx] = r.round().clamp(0.0, 255.0) as u8;
+            data[idx + 1] = g.round().clamp(0.0, 255.0) as u8;
+            data[idx + 2] = bl.round().clamp(0.0, 255.0) as u8;
+            data[idx + 3] = 255;
+        }
+    }
+    Pixels::from_rgba(w, h, data)
+}
+
+#[cfg(feature = "tooling")]
+fn make_demo_studio_pixels(w: u32, h: u32, dusk: bool) -> Pixels {
+    let mut data = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        let fy = y as f32 / (h.max(1) - 1) as f32;
+        for x in 0..w {
+            let fx = x as f32 / (w.max(1) - 1) as f32;
+            let (top, bot) = if dusk {
+                ([142.0_f32, 106.0, 87.0], [40.0_f32, 55.0, 70.0])
+            } else {
+                ([235.0_f32, 220.0, 195.0], [129.0_f32, 152.0, 164.0])
+            };
+            let mut r = top[0] * (1.0 - fy) + bot[0] * fy;
+            let mut g = top[1] * (1.0 - fy) + bot[1] * fy;
+            let mut b = top[2] * (1.0 - fy) + bot[2] * fy;
+
+            // Subtle architectural horizon & geometric sphere in the center
+            if fy > 0.64 {
+                let floor_t = ((fy - 0.64) / 0.36).clamp(0.0, 1.0);
+                let shade = if dusk { 0.42 } else { 0.72 } * (1.0 - floor_t * 0.25);
+                r *= shade;
+                g *= shade;
+                b *= shade;
+            }
+            let cx = 0.5_f32;
+            let cy = 0.44_f32;
+            let aspect = w as f32 / h.max(1) as f32;
+            let dx = (fx - cx) * aspect;
+            let dy = fy - cy;
+            let dist = (dx * dx + dy * dy).sqrt();
+            if dist < 0.24 {
+                let nz = (1.0 - (dist / 0.24).powi(2)).max(0.0).sqrt();
+                let light = ((-dx * 0.6 - dy * 0.6 + nz * 0.85) * 0.7 + 0.35).clamp(0.0, 1.2);
+                if dusk {
+                    r = (232.0 * light).min(255.0);
+                    g = (156.0 * light).min(255.0);
+                    b = (68.0 * light).min(255.0);
+                } else {
+                    r = (238.0 * light).min(255.0);
+                    g = (240.0 * light).min(255.0);
+                    b = (244.0 * light).min(255.0);
+                }
+            }
+
+            let idx = ((y * w + x) * 4) as usize;
+            data[idx] = r.clamp(0.0, 255.0) as u8;
+            data[idx + 1] = g.clamp(0.0, 255.0) as u8;
+            data[idx + 2] = b.clamp(0.0, 255.0) as u8;
+            data[idx + 3] = 255;
+        }
+    }
+    Pixels::from_rgba(w, h, data)
+}
+
+#[cfg(feature = "tooling")]
+fn make_demo_accent_pixels(w: u32, h: u32, top: [u8; 3], bot: [u8; 3]) -> Pixels {
+    let mut data = vec![0u8; (w * h * 4) as usize];
+    for y in 0..h {
+        let fy = y as f32 / (h.max(1) - 1) as f32;
+        let r = (top[0] as f32 * (1.0 - fy) + bot[0] as f32 * fy) as u8;
+        let g = (top[1] as f32 * (1.0 - fy) + bot[1] as f32 * fy) as u8;
+        let b = (top[2] as f32 * (1.0 - fy) + bot[2] as f32 * fy) as u8;
+        for x in 0..w {
+            let idx = ((y * w + x) * 4) as usize;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+        }
+    }
+    Pixels::from_rgba(w, h, data)
 }

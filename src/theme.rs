@@ -1,58 +1,81 @@
-use eframe::egui::{self, Color32, CornerRadius, Stroke};
+use rune::{Color, El, LineHeightMode, TextStyle};
 
-// Pure neutral dark grayscale studio palette (zero blue tint)
-pub(crate) const COLOR_BG_CANVAS: Color32 = Color32::from_rgb(13, 13, 14);
-pub(crate) const COLOR_BG_PANEL: Color32 = Color32::from_rgb(21, 21, 23);
-pub(crate) const COLOR_BG_GROUP: Color32 = Color32::from_rgb(15, 15, 17);
-pub(crate) const COLOR_BG_PILL: Color32 = Color32::from_rgb(30, 30, 34);
-pub(crate) const COLOR_BG_CARD: Color32 = Color32::from_rgb(29, 29, 32);
-pub(crate) const COLOR_BG_CARD_HOVER: Color32 = Color32::from_rgb(42, 42, 47);
-pub(crate) const COLOR_BG_ACTIVE_SEG: Color32 = Color32::from_rgb(56, 56, 62);
-pub(crate) const COLOR_BORDER: Color32 = Color32::from_rgb(46, 46, 51);
-pub(crate) const COLOR_BORDER_SOFT: Color32 = Color32::from_rgb(35, 35, 39);
-pub(crate) const COLOR_BORDER_ACTIVE: Color32 = Color32::from_rgb(84, 84, 92);
-pub(crate) const COLOR_TEXT_PRIMARY: Color32 = Color32::from_rgb(236, 236, 239);
-pub(crate) const COLOR_TEXT_SECONDARY: Color32 = Color32::from_rgb(184, 184, 190);
-pub(crate) const COLOR_TEXT_MUTED: Color32 = Color32::from_rgb(128, 128, 136);
-
-// Neutral light-gray A and muted warm amber B (zero blue)
-pub(crate) const COLOR_ACCENT_A: Color32 = Color32::from_rgb(212, 212, 218);
-pub(crate) const COLOR_ACCENT_B: Color32 = Color32::from_rgb(224, 160, 56);
-pub(crate) const COLOR_ACCENT_BOTH: Color32 = Color32::from_rgb(168, 168, 176);
-
-// Subtle folder identity dots when browsing multiple folders (grayscale + muted tones)
-pub(crate) const FOLDER_PALETTE: &[Color32] = &[
-    Color32::from_rgb(200, 200, 206), // silver
-    Color32::from_rgb(148, 148, 156), // slate gray
-    Color32::from_rgb(224, 160, 56),  // warm amber
-    Color32::from_rgb(112, 112, 120), // dark gray
-    Color32::from_rgb(180, 140, 108), // warm taupe
-    Color32::from_rgb(156, 172, 164), // muted sage
-];
-
-// Consistent crisp corner-radius scale across the whole UI (concentric: 5 - 2px pad = 3)
-pub(crate) const RADIUS_CONTAINER: CornerRadius = CornerRadius::same(5);
-pub(crate) const RADIUS_CONTROL: CornerRadius = CornerRadius::same(3);
-pub(crate) const RADIUS_BADGE: CornerRadius = CornerRadius::same(2);
-
-pub(crate) fn stroke(width: f32, color: Color32) -> Stroke {
-    Stroke::new(width, color)
+#[inline]
+pub(crate) fn rgb(r: u8, g: u8, b: u8) -> Color {
+    Color::srgb_u8(r, g, b)
 }
 
-pub(crate) fn apply_studio_theme(ctx: &egui::Context) {
-    let mut visuals = egui::Visuals::dark();
-    visuals.window_fill = COLOR_BG_PANEL;
-    visuals.panel_fill = COLOR_BG_PANEL;
-    visuals.extreme_bg_color = COLOR_BG_GROUP;
-    visuals.faint_bg_color = COLOR_BG_CARD;
-    visuals.widgets.noninteractive.bg_fill = COLOR_BG_PANEL;
-    visuals.widgets.noninteractive.bg_stroke = stroke(1.0, COLOR_BORDER_SOFT);
-    visuals.widgets.inactive.bg_fill = COLOR_BG_CARD;
-    visuals.widgets.inactive.bg_stroke = stroke(1.0, COLOR_BORDER);
-    visuals.widgets.hovered.bg_fill = COLOR_BG_CARD_HOVER;
-    visuals.widgets.hovered.bg_stroke = stroke(1.0, COLOR_BORDER_ACTIVE);
-    visuals.widgets.active.bg_fill = COLOR_BG_ACTIVE_SEG;
-    visuals.selection.bg_fill = Color32::from_rgba_unmultiplied(160, 160, 170, 65);
-    visuals.selection.stroke = stroke(1.0, COLOR_BORDER_ACTIVE);
-    ctx.set_visuals(visuals);
+#[inline]
+pub(crate) fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::srgba_u8(r, g, b, a)
+}
+
+// Pure neutral dark grayscale studio palette (zero blue tint)
+pub(crate) fn color_bg_canvas() -> Color { rgb(13, 13, 14) }
+pub(crate) fn color_bg_panel() -> Color { rgb(21, 21, 23) }
+pub(crate) fn color_bg_group() -> Color { rgb(15, 15, 17) }
+pub(crate) fn color_bg_pill() -> Color { rgb(30, 30, 34) }
+pub(crate) fn color_bg_card() -> Color { rgb(29, 29, 32) }
+pub(crate) fn color_bg_card_hover() -> Color { rgb(42, 42, 47) }
+pub(crate) fn color_bg_active_seg() -> Color { rgb(56, 56, 62) }
+pub(crate) fn color_border() -> Color { rgb(46, 46, 51) }
+pub(crate) fn color_border_soft() -> Color { rgb(35, 35, 39) }
+pub(crate) fn color_border_active() -> Color { rgb(84, 84, 92) }
+pub(crate) fn color_text_primary() -> Color { rgb(236, 236, 239) }
+pub(crate) fn color_text_secondary() -> Color { rgb(184, 184, 190) }
+pub(crate) fn color_text_muted() -> Color { rgb(128, 128, 136) }
+pub(crate) fn color_text_disabled() -> Color { rgb(74, 74, 80) }
+
+// Neutral light-gray A and muted warm amber B (zero blue)
+pub(crate) fn color_accent_a() -> Color { rgb(212, 212, 218) }
+pub(crate) fn color_accent_b() -> Color { rgb(224, 160, 56) }
+pub(crate) fn color_accent_both() -> Color { rgb(168, 168, 176) }
+
+pub(crate) fn color_danger() -> Color { rgb(248, 113, 113) }
+pub(crate) fn color_dark_ink() -> Color { rgb(16, 16, 18) }
+
+pub(crate) const FOLDER_PALETTE_LEN: usize = 6;
+
+pub(crate) fn folder_palette_color(idx: usize) -> Color {
+    match idx % FOLDER_PALETTE_LEN {
+        0 => rgb(200, 200, 206), // silver
+        1 => rgb(148, 148, 156), // slate gray
+        2 => rgb(224, 160, 56),  // warm amber
+        3 => rgb(112, 112, 120), // dark gray
+        4 => rgb(180, 140, 108), // warm taupe
+        _ => rgb(156, 172, 164), // muted sage
+    }
+}
+
+// Consistent crisp corner-radius scale across the whole UI (concentric: 5 - 2px pad = 3)
+pub(crate) const RADIUS_CONTAINER: f32 = 5.0;
+pub(crate) const RADIUS_CONTROL: f32 = 3.0;
+pub(crate) const RADIUS_BADGE: f32 = 2.0;
+
+pub(crate) const TOP_BAR_HEIGHT: f32 = 38.0;
+pub(crate) const STATUS_BAR_HEIGHT: f32 = 26.0;
+
+#[inline]
+pub(crate) fn font_regular(size: f32) -> TextStyle {
+    TextStyle::new(size, 400.0)
+}
+
+#[inline]
+pub(crate) fn font_medium(size: f32) -> TextStyle {
+    TextStyle::new(size, 500.0)
+}
+
+#[inline]
+pub(crate) fn font_semibold(size: f32) -> TextStyle {
+    TextStyle::new(size, 600.0)
+}
+
+/// Apply natural font-metric line height (`MetricsRelative(1.0)`) so single-line
+/// UI labels, badges, and buttons sit optically centered inside flex containers
+/// at both 1x and HiDPI scales instead of inheriting asymmetric half-leading floor.
+#[inline]
+pub(crate) fn centered_text(el: El, style: TextStyle, color: Color) -> El {
+    el.font(style)
+        .color(color)
+        .line_height_mode(LineHeightMode::FontMetrics)
 }
