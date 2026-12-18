@@ -4,149 +4,122 @@ mod app;
 mod canvas;
 mod config;
 mod i18n;
+mod icons;
 mod loader;
 mod theme;
 mod ui_bars;
 mod widgets;
 
-use app::{SlidrsApp, normalize_cli_paths};
+#[cfg(feature = "tooling")]
+use app::SplitAxis;
+use app::{SlidrsApp, normalize_cli_paths, view};
 use config::AppConfig;
-use eframe::egui;
-use std::sync::Arc;
+use rune::{App, AppSpec, ColorScheme, ResizeSync, Titlebar, Tx, WindowPlacement};
+use theme::TOP_BAR_HEIGHT;
 
-fn main() -> eframe::Result<()> {
-    let initial_paths = normalize_cli_paths(std::env::args());
-    let saved_config = AppConfig::load();
+const APP_ICON_PNG: &[u8] = include_bytes!("../assets/icon_256.png");
 
-    let icon = build_app_icon();
-    let mut viewport = egui::ViewportBuilder::default()
-        .with_title("slidrs")
-        .with_min_inner_size([320.0, 240.0])
-        .with_decorations(false)
-        .with_drag_and_drop(true)
-        .with_icon(Arc::new(icon));
-
-    if saved_config.remember_window {
-        viewport = viewport.with_inner_size([saved_config.window_width, saved_config.window_height]);
-        if let (Some(x), Some(y)) = (saved_config.window_x, saved_config.window_y)
-            && is_position_on_virtual_screen(x, y, saved_config.window_width, saved_config.window_height) {
-                viewport = viewport.with_position([x, y]);
-            }
-        if saved_config.window_maximized {
-            viewport = viewport.with_maximized(true);
-        }
-    } else {
-        viewport = viewport.with_inner_size([1240.0, 780.0]);
+fn main() {
+    let headless = rune::is_headless();
+    if !headless {
+        let _ = rune::set_app_icon(APP_ICON_PNG.to_vec());
     }
 
-    let options = eframe::NativeOptions {
-        viewport,
-        ..Default::default()
+    let saved_config = if headless {
+        AppConfig::default()
+    } else {
+        AppConfig::load()
     };
 
-    eframe::run_native(
-        "slidrs",
-        options,
-        Box::new(move |cc| {
-            apply_windows_titlebar_color(cc);
-            Ok(Box::new(SlidrsApp::new(cc, initial_paths, saved_config)))
-        }),
-    )
-}
+    let initial_size = if saved_config.remember_window {
+        (saved_config.window_width, saved_config.window_height)
+    } else {
+        (1240.0, 780.0)
+    };
 
-#[cfg(target_os = "windows")]
-fn is_position_on_virtual_screen(x: f32, y: f32, w: f32, h: f32) -> bool {
-    #[link(name = "user32")]
-    unsafe extern "system" {
-        fn GetSystemMetrics(n_index: i32) -> i32;
-    }
-    const SM_XVIRTUALSCREEN: i32 = 76;
-    const SM_YVIRTUALSCREEN: i32 = 77;
-    const SM_CXVIRTUALSCREEN: i32 = 78;
-    const SM_CYVIRTUALSCREEN: i32 = 79;
-
-    unsafe {
-        let vx = GetSystemMetrics(SM_XVIRTUALSCREEN) as f32;
-        let vy = GetSystemMetrics(SM_YVIRTUALSCREEN) as f32;
-        let vw = GetSystemMetrics(SM_CXVIRTUALSCREEN) as f32;
-        let vh = GetSystemMetrics(SM_CYVIRTUALSCREEN) as f32;
-        if vw <= 0.0 || vh <= 0.0 {
-            return true;
-        }
-        // Require at least 100px of the window to overlap the virtual desktop
-        x + w > vx + 100.0 && x < vx + vw - 100.0 && y + h > vy + 60.0 && y < vy + vh - 60.0
-    }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn is_position_on_virtual_screen(_x: f32, _y: f32, _w: f32, _h: f32) -> bool {
-    true
-}
-
-#[cfg(target_os = "windows")]
-fn apply_windows_titlebar_color(cc: &eframe::CreationContext<'_>) {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use std::ffi::c_void;
-
-    #[link(name = "dwmapi")]
-    unsafe extern "system" {
-        fn DwmSetWindowAttribute(
-            hwnd: *mut c_void,
-            dw_attribute: u32,
-            pv_attribute: *const c_void,
-            cb_attribute: u32,
-        ) -> i32;
-    }
-
-    if let Ok(handle) = cc.window_handle()
-        && let RawWindowHandle::Win32(win32) = handle.as_raw() {
-            let hwnd = win32.hwnd.get() as *mut c_void;
-            const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-            const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
-            const DWMWA_BORDER_COLOR: u32 = 34;
-            const DWMWCP_ROUND: u32 = 2;
-
-            let dark_mode: u32 = 1;
-            let corner_pref: u32 = DWMWCP_ROUND;
-            // Subtle dark border matching COLOR_BORDER = rgb(46, 46, 51) -> 0x00BBGGRR
-            let border_color: u32 = (51 << 16) | (46 << 8) | 46;
-
-            unsafe {
-                DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE,
-                    (&dark_mode as *const u32).cast(),
-                    std::mem::size_of::<u32>() as u32,
-                );
-                DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_WINDOW_CORNER_PREFERENCE,
-                    (&corner_pref as *const u32).cast(),
-                    std::mem::size_of::<u32>() as u32,
-                );
-                DwmSetWindowAttribute(
-                    hwnd,
-                    DWMWA_BORDER_COLOR,
-                    (&border_color as *const u32).cast(),
-                    std::mem::size_of::<u32>() as u32,
-                );
+    let saved_placement = if !headless && saved_config.remember_window {
+        saved_config.window_x.zip(saved_config.window_y).map(|(x, y)| {
+            WindowPlacement {
+                position: (x.round() as i32, y.round() as i32),
+                content_size: (
+                    saved_config.window_width.round() as u32,
+                    saved_config.window_height.round() as u32,
+                ),
+                scale: 1.0,
+                maximized: saved_config.window_maximized,
+                full_screen: false,
+                restore: None,
+                ..WindowPlacement::default()
             }
+        })
+    } else {
+        None
+    };
+
+    let spec = AppSpec::<SlidrsApp> {
+        min_size: Some((320.0, 240.0)),
+        setup: Some(|s, waker| {
+            s.loader.attach_waker(waker);
+        }),
+        poll: Some(|s, _clock, _tx| s.process_worker_events()),
+        on_key: Some(|s, ev, tx| s.handle_key(ev, tx)),
+        #[cfg(feature = "tooling")]
+        scenes: &[
+            ("demo", |s: &mut SlidrsApp| {
+                s.seed_readme_demo_scene();
+            }),
+            ("empty", |s: &mut SlidrsApp| {
+                s.is_headless_scene = true;
+            }),
+            ("compared", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.show_labels = true;
+                s.split_ratio = 0.52;
+            }),
+            ("compared-vertical", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.split_axis = SplitAxis::VerticalSwipe;
+                s.show_labels = true;
+                s.split_ratio = 0.48;
+            }),
+            ("menu", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.menu_open = true;
+                s.language_picker_open = true;
+            }),
+            ("autohide", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.auto_hide_bars = true;
+                s.top_bar_revealed = true;
+                s.bottom_bar_revealed = true;
+                s.show_labels = true;
+            }),
+        ],
+        ..AppSpec::new("slidrs", initial_size, SlidrsApp::default_headless, view)
+    };
+
+    let mut app = App::new(spec)
+        .color_scheme(ColorScheme::Dark)
+        .titlebar(Titlebar::new(TOP_BAR_HEIGHT))
+        .resize_sync(ResizeSync::On)
+        .on_file_drag(|s: &mut SlidrsApp, over: bool, _: &mut Tx| {
+            s.file_dragging = over;
+        })
+        .on_placement(|s: &mut SlidrsApp, placement: WindowPlacement, _: &mut Tx| {
+            s.update_placement(placement);
+            false
+        })
+        .on_close(|s: &mut SlidrsApp, _: &mut Tx| {
+            s.save_config();
+        });
+
+    if !headless {
+        let initial_paths = normalize_cli_paths(rune::extra_args().iter().cloned());
+        app = app.init(move || SlidrsApp::new(initial_paths, saved_config, false));
+        if let Some(placement) = saved_placement {
+            app = app.window_placement(placement);
         }
-}
-
-#[cfg(not(target_os = "windows"))]
-fn apply_windows_titlebar_color(_cc: &eframe::CreationContext<'_>) {}
-
-/// Loads the official 256x256 RGBA app icon (rendered from `assets/icon.svg`).
-fn build_app_icon() -> egui::IconData {
-    const ICON_PNG: &[u8] = include_bytes!("../assets/icon_256.png");
-    let img = image::load_from_memory_with_format(ICON_PNG, image::ImageFormat::Png)
-        .expect("embedded icon_256.png must be valid PNG")
-        .to_rgba8();
-    let (width, height) = img.dimensions();
-    egui::IconData {
-        rgba: img.into_raw(),
-        width,
-        height,
     }
+
+    app.run();
 }

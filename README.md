@@ -8,7 +8,7 @@
 
 ![Rust](https://img.shields.io/badge/Rust-1.88%2B-orange?style=flat-square&logo=rust&logoColor=white)
 ![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux-222226?style=flat-square)
-![Size](https://img.shields.io/badge/Binary-~6.3%20MB-222226?style=flat-square)
+![Size](https://img.shields.io/badge/Binary-~15.1%20MB-222226?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-222226?style=flat-square)
 
 <br />
@@ -53,13 +53,13 @@
 
 ## Performance
 
-**slidrs** compiles directly to native machine code with OpenGL GPU rendering (`eframe`/`egui` on Windows and Linux):
+**slidrs** compiles directly to native machine code with GPU-accelerated rendering ([Rune](https://github.com/anomalyco/rune) over DirectX 12 on Windows and Vulkan on Linux):
 
 | Metric | slidrs |
 | :--- | :--- |
-| **Release binary** | **~6.3 MB** on Windows / **~10.7 MB** on Linux (single portable executable, no installer) |
-| **Cold start** | **~0.5 s** to interactive window |
-| **Memory usage (2 images + library)** | **~50 MB RAM** |
+| **Release binary** | **~15.1 MB** on Windows (single portable executable, no installer) |
+| **Cold start** | **< 0.5 s** to interactive window |
+| **Memory usage (idle / light session)** | **~58 MB** private working set |
 | **Decoding and thumbnails** | Dedicated background threads with atomic generation-based cancellation |
 | **Runtime dependencies** | None (0% Electron, 0% Chromium, 0% Node.js) |
 
@@ -73,7 +73,7 @@ Prebuilt portable binaries for **Windows (x64 & ARM64)** and **Linux (x64 & ARM6
 
 Requires [Rust](https://www.rust-lang.org/) `>= 1.88` (2024 edition):
 - **Windows:** Windows SDK (`rc.exe` to embed the executable icon).
-- **Linux (Debian/Ubuntu):** `sudo apt install pkg-config libgtk-3-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev`
+- **Linux (Debian/Ubuntu):** `sudo apt install libxkbcommon-dev libwayland-dev libvulkan1`
 
 ```bash
 git clone https://github.com/jovolopez/slidrs.git
@@ -92,19 +92,24 @@ slidrs "before.png" "after.png"
 
 ```text
 src/
-├── main.rs      # Entry point, frameless window, DWM (Win11), and window icon
+├── main.rs      # Entry point, native titlebar, resize sync, and window icon
 ├── app.rs       # Core state, folders, A/B slots, shortcuts, and fullscreen
 ├── ui_bars.rs   # L-shaped top bar, menu, library, and status bar
 ├── canvas.rs    # A/B viewer, synchronized zoom/pan, and split slider
-├── widgets.rs   # Vector icons and custom controls
-├── theme.rs     # Neutral dark palette and global styles
+├── widgets.rs   # Reusable Rune UI controls and thumbnail cards
+├── icons.rs     # Embedded SVG icon registry
+├── theme.rs     # Neutral dark palette and typography helpers
 ├── loader.rs    # Async threaded loading, thumbnails, natural sort, and clipboard
 ├── config.rs    # Lightweight config.ini persistence (zero dependencies)
 └── i18n/        # Compile-time checked translations (en, es) — easy to extend
 assets/
 ├── icon.svg     # Official vector icon source
 ├── icon.ico     # Multi-resolution icon (16–256 px) embedded via build.rs
+├── icons/       # Crisp toolbar, menu, and slider handle SVGs
+├── demo_photos/ # Original sample A/B images used for the README demo
 └── demo.gif     # Animated capture for the README
+scripts/
+└── record_demo.py # Deterministic headless demo GIF generator (Rune + ffmpeg)
 ```
 
 ## License
