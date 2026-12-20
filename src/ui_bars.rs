@@ -8,11 +8,12 @@ use crate::widgets::{
     pill_zoom_label_btn, refresh_icon_button, search_bar, segmented_axis_item, slot_status_item,
     thumbnail_card, truncate_str,
 };
-use rune::tok::motion;
 use rune::{
-    Align, Anim, Cursor, Cx, Drag, El, GridTrack, Phase, ScrollSpec, Side, Tx, col, el, icon, row,
-    text,
+    Align, Anim, Cursor, Cx, Drag, El, GridTrack, Phase, ScrollSpec, Side, Spring, Tx, col, el,
+    icon, row, text,
 };
+
+const AUTO_HIDE_SLIDE: Spring = Spring::new(0.18, 0.0);
 
 impl SlidrsApp {
     pub(crate) fn ui_toolbar_docked(
@@ -33,17 +34,16 @@ impl SlidrsApp {
         is_fullscreen: bool,
     ) -> El {
         let bar_w = (win_w - sidebar_w).max(0.0);
-        let top_y = if self.top_bar_revealed {
+        let offset_y = if self.top_bar_revealed {
             0.0
         } else {
-            -TOP_BAR_HEIGHT - 2.0
+            -(TOP_BAR_HEIGHT + 2.0)
         };
-        let opacity = if self.top_bar_revealed { 1.0 } else { 0.0 };
 
         self.build_toolbar(cx, "top-toolbar-overlay", bar_w, is_fullscreen)
-            .pin(Some(sidebar_w), Some(top_y), Some(0.0), None)
-            .opacity(opacity)
-            .motion(motion::SNAPPY)
+            .pin(Some(sidebar_w), Some(0.0), Some(0.0), None)
+            .offset(0.0, offset_y)
+            .offset_motion(AUTO_HIDE_SLIDE)
     }
 
     fn build_toolbar(
@@ -703,17 +703,16 @@ impl SlidrsApp {
     }
 
     pub(crate) fn ui_status_bar_overlay(&self, win_w: f32) -> El {
-        let bottom_y = if self.bottom_bar_revealed {
+        let offset_y = if self.bottom_bar_revealed {
             0.0
         } else {
-            -STATUS_BAR_HEIGHT - 2.0
+            STATUS_BAR_HEIGHT + 2.0
         };
-        let opacity = if self.bottom_bar_revealed { 1.0 } else { 0.0 };
 
         self.build_status_bar("status-bar-overlay", win_w)
-            .pin(Some(0.0), None, Some(0.0), Some(bottom_y))
-            .opacity(opacity)
-            .motion(motion::SNAPPY)
+            .pin(Some(0.0), None, Some(0.0), Some(0.0))
+            .offset(0.0, offset_y)
+            .offset_motion(AUTO_HIDE_SLIDE)
     }
 
     fn build_status_bar(&self, key: &'static str, bar_w: f32) -> El {
