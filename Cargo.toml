@@ -3,13 +3,25 @@ name = "slidrs"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Lightweight native Rust image comparison slider"
+description = "Lightweight native Rust image comparison slider (Rune)"
+
+[features]
+default = []
+# Enable headless `--snap` / `--tree` / `--script` CLI tooling and a11y audit.
+tooling = ["rune/tooling", "rune/cpu-boot", "rune/a11y-tree"]
 
 [dependencies]
-eframe = { version = "0.31", default-features = false, features = [
-    "default_fonts",
-    "glow",
-    "wayland",
+rune = { git = "https://github.com/anomalyco/rune", rev = "ec0f3e3860c2173ff3ccba5252c31725f17052fa", default-features = false, features = [
+    "full-runtime",
+    "embedded-sans",
+    "text-edit",
+    "icons",
+    "svg",
+    "native-file-dialog",
+    "png",
+    "uber-shaders",
+    "layer-effects",
+    "metal-backend",
     "x11",
 ] }
 image = { version = "0.25", default-features = false, features = [
@@ -21,13 +33,14 @@ image = { version = "0.25", default-features = false, features = [
     "tiff",
     "ico",
 ] }
-rfd = "0.15"
-
-[target.'cfg(windows)'.dependencies]
-raw-window-handle = "0.6"
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "z"
+lto = true
 codegen-units = 1
+panic = "abort"
 strip = true
+
+[profile.release.build-override]
+opt-level = 0
+debug = 0

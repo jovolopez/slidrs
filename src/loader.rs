@@ -1,11 +1,11 @@
 use crate::i18n::Strings;
-use eframe::egui;
 use image::imageops::FilterType;
+use rune::{Pixels, Waker};
 use std::cmp::Ordering;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 
 pub const SUPPORTED_EXTENSIONS: &[&str] = &[
@@ -48,7 +48,7 @@ pub enum WorkerEvent {
     ThumbnailReady {
         generation: u64,
         path: PathBuf,
-        image: egui::ColorImage,
+        pixels: Pixels,
         original_size: (u32, u32),
     },
     ThumbnailFailed {
@@ -59,7 +59,7 @@ pub enum WorkerEvent {
         slot: Slot,
         generation: u64,
         path: PathBuf,
-        image: egui::ColorImage,
+        pixels: Pixels,
         original_size: (u32, u32),
         file_size: u64,
     },
@@ -85,17 +85,27 @@ pub struct ImageLoader {
     full_tx: mpsc::Sender<FullLoadRequest>,
     thumb_tx: mpsc::Sender<ThumbBatchRequest>,
     event_rx: mpsc::Receiver<WorkerEvent>,
+    waker: Arc<Mutex<Option<Waker>>>,
     thumb_generation: Arc<AtomicU64>,
     full_gen_a: Arc<AtomicU64>,
     full_gen_b: Arc<AtomicU64>,
 }
 
+fn wake_ui(slot: &Arc<Mutex<Option<Waker>>>) {
+    if let Ok(guard) = slot.lock()
+        && let Some(waker) = guard.as_ref()
+    {
+        waker();
+    }
+}
+
 impl ImageLoader {
-    pub fn new(ctx: egui::Context) -> Self {
+    pub fn new() -> Self {
         let (full_tx, full_rx) = mpsc::channel::<FullLoadRequest>();
         let (thumb_tx, thumb_rx) = mpsc::channel::<ThumbBatchRequest>();
         let (event_tx, event_rx) = mpsc::channel::<WorkerEvent>();
 
+        let waker: Arc<Mutex<Option<Waker>>> = Arc::new(Mutex::new(None));
         let thumb_generation = Arc::new(AtomicU64::new(0));
         let full_gen_a = Arc::new(AtomicU64::new(0));
         let full_gen_b = Arc::new(AtomicU64::new(0));
@@ -103,7 +113,7 @@ impl ImageLoader {
         // High-priority thread for full-resolution comparison images
         {
             let event_tx = event_tx.clone();
-            let ctx = ctx.clone();
+            let waker = Arc::clone(&waker);
             let full_gen_a = Arc::clone(&full_gen_a);
             let full_gen_b = Arc::clone(&full_gen_b);
             thread::Builder::new()
@@ -136,13 +146,13 @@ impl ImageLoader {
                             }
 
                             let file_size = fs::metadata(&req.path).map(|m| m.len()).unwrap_or(0);
-                            match load_full_color_image(&req.path) {
-                                Ok((color_image, original_size)) => {
+                            match load_pixels_capped(&req.path, MAX_GPU_DIM) {
+                                Ok((pixels, original_size)) => {
                                     let _ = event_tx.send(WorkerEvent::FullImageReady {
                                         slot: req.slot,
                                         generation: req.generation,
                                         path: req.path,
-                                        image: color_image,
+                                        pixels,
                                         original_size,
                                         file_size,
                                     });
@@ -155,7 +165,7 @@ impl ImageLoader {
                                     });
                                 }
                             }
-                            ctx.request_repaint();
+                            wake_ui(&waker);
                         }
                     }
                 })
@@ -165,7 +175,7 @@ impl ImageLoader {
         // Background thread for library thumbnails
         {
             let event_tx = event_tx.clone();
-            let ctx = ctx.clone();
+            let waker = Arc::clone(&waker);
             let thumb_generation = Arc::clone(&thumb_generation);
             thread::Builder::new()
                 .name("thumbnail-loader".into())
@@ -181,8 +191,8 @@ impl ImageLoader {
                                 break;
                             }
 
-                            match load_thumbnail_color_image(&path, 220) {
-                                Ok((color_image, original_size)) => {
+                            match load_pixels_capped(&path, 220) {
+                                Ok((pixels, original_size)) => {
                                     if thumb_generation.load(AtomicOrdering::Relaxed)
                                         != batch.generation
                                     {
@@ -191,10 +201,10 @@ impl ImageLoader {
                                     let _ = event_tx.send(WorkerEvent::ThumbnailReady {
                                         generation: batch.generation,
                                         path,
-                                        image: color_image,
+                                        pixels,
                                         original_size,
                                     });
-                                    ctx.request_repaint();
+                                    wake_ui(&waker);
                                 }
                                 Err(_) => {
                                     if thumb_generation.load(AtomicOrdering::Relaxed)
@@ -206,7 +216,7 @@ impl ImageLoader {
                                         generation: batch.generation,
                                         path,
                                     });
-                                    ctx.request_repaint();
+                                    wake_ui(&waker);
                                 }
                             }
                         }
@@ -219,10 +229,18 @@ impl ImageLoader {
             full_tx,
             thumb_tx,
             event_rx,
+            waker,
             thumb_generation,
             full_gen_a,
             full_gen_b,
         }
+    }
+
+    pub fn attach_waker(&self, w: Waker) {
+        if let Ok(mut guard) = self.waker.lock() {
+            *guard = Some(w);
+        }
+        wake_ui(&self.waker);
     }
 
     pub fn start_thumbnail_batch(&self, paths: Vec<PathBuf>) -> u64 {
@@ -334,12 +352,14 @@ fn percent_decode_simple(input: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
-                out.push((hi << 4) | lo);
-                i += 3;
-                continue;
-            }
+        if bytes[i] == b'%'
+            && i + 2 < bytes.len()
+            && let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2]))
+        {
+            out.push((hi << 4) | lo);
+            i += 3;
+            continue;
+        }
         out.push(bytes[i]);
         i += 1;
     }
@@ -468,7 +488,10 @@ pub fn scan_folder_images(folder: &Path) -> Result<Vec<ScannedImage>, LoadError>
     Ok(images)
 }
 
-fn load_full_color_image(path: &Path) -> Result<(egui::ColorImage, (u32, u32)), LoadError> {
+/// Cap extreme textures safely for GPU max texture size (e.g., > 8192px).
+const MAX_GPU_DIM: u32 = 8192;
+
+fn load_pixels_capped(path: &Path, max_dim: u32) -> Result<(Pixels, (u32, u32)), LoadError> {
     let reader = image::ImageReader::open(path)
         .map_err(|e| LoadError::OpenFile(e.to_string()))?
         .with_guessed_format()
@@ -478,44 +501,28 @@ fn load_full_color_image(path: &Path) -> Result<(egui::ColorImage, (u32, u32)), 
         .map_err(|e| LoadError::DecodeImage(e.to_string()))?;
 
     let original_size = (img.width(), img.height());
-
-    // Cap extreme textures safely for OpenGL max texture size (e.g., > 8192px)
-    const MAX_GPU_DIM: u32 = 8192;
-    let img = if img.width() > MAX_GPU_DIM || img.height() > MAX_GPU_DIM {
-        img.resize(MAX_GPU_DIM, MAX_GPU_DIM, FilterType::Triangle)
-    } else {
-        img
-    };
-
-    let rgba = img.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-    Ok((color_image, original_size))
-}
-
-fn load_thumbnail_color_image(
-    path: &Path,
-    max_dim: u32,
-) -> Result<(egui::ColorImage, (u32, u32)), LoadError> {
-    let reader = image::ImageReader::open(path)
-        .map_err(|e| LoadError::OpenFile(e.to_string()))?
-        .with_guessed_format()
-        .map_err(|e| LoadError::UnrecognizedFormat(e.to_string()))?;
-    let img = reader
-        .decode()
-        .map_err(|e| LoadError::DecodeImage(e.to_string()))?;
-
-    let original_size = (img.width(), img.height());
-    let thumb = if img.width() > max_dim || img.height() > max_dim {
+    let img = if img.width() > max_dim || img.height() > max_dim {
         img.resize(max_dim, max_dim, FilterType::Triangle)
     } else {
         img
     };
 
-    let rgba = thumb.to_rgba8();
-    let size = [rgba.width() as usize, rgba.height() as usize];
-    let color_image = egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw());
-    Ok((color_image, original_size))
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let pixels = Pixels::from_rgba(w, h, rgba.into_raw());
+    Ok((pixels, original_size))
+}
+
+/// Builds a tiny 2×2 RGBA checkerboard texture for tiled transparency backdrop.
+pub fn build_checkerboard_pixels() -> Pixels {
+    let c1: [u8; 4] = [22, 22, 24, 255];
+    let c2: [u8; 4] = [30, 30, 33, 255];
+    let mut data = Vec::with_capacity(16);
+    data.extend_from_slice(&c1);
+    data.extend_from_slice(&c2);
+    data.extend_from_slice(&c2);
+    data.extend_from_slice(&c1);
+    Pixels::from_rgba(2, 2, data)
 }
 
 /// Natural case-insensitive filename comparison so img2.png < img10.png.
@@ -550,7 +557,10 @@ pub fn natural_cmp(a: &str, b: &str) -> Ordering {
 
                 let a_trim = an.trim_start_matches('0');
                 let b_trim = bn.trim_start_matches('0');
-                let num_ord = a_trim.len().cmp(&b_trim.len()).then_with(|| a_trim.cmp(b_trim));
+                let num_ord = a_trim
+                    .len()
+                    .cmp(&b_trim.len())
+                    .then_with(|| a_trim.cmp(b_trim));
                 if num_ord != Ordering::Equal {
                     return num_ord;
                 }
@@ -596,7 +606,10 @@ mod tests {
     fn natural_sort_orders_numbers_intuitively() {
         let mut names = vec!["img10.png", "img2.png", "img1.png", "IMG20.png", "a.jpg"];
         names.sort_by(|a, b| natural_cmp(a, b));
-        assert_eq!(names, vec!["a.jpg", "img1.png", "img2.png", "img10.png", "IMG20.png"]);
+        assert_eq!(
+            names,
+            vec!["a.jpg", "img1.png", "img2.png", "img10.png", "IMG20.png"]
+        );
     }
 
     #[test]
@@ -608,7 +621,7 @@ mod tests {
 
     #[test]
     fn scan_and_load_images_from_temp_folder() {
-        let dir = std::env::temp_dir().join("slidrs_unit_test_imgs");
+        let dir = std::env::temp_dir().join("slidrs_rune_unit_test_imgs");
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
 
@@ -627,18 +640,21 @@ mod tests {
         assert_eq!(scanned[0].name, "frame2.png");
         assert_eq!(scanned[1].name, "frame10.png");
 
-        let (full, orig) = load_full_color_image(&path_a).unwrap();
+        let (full, orig) = load_pixels_capped(&path_a, MAX_GPU_DIM).unwrap();
         assert_eq!(orig, (64, 32));
-        assert_eq!(full.size, [64, 32]);
+        assert_eq!(full.size(), (64, 32));
 
-        let (thumb, orig_b) = load_thumbnail_color_image(&path_b, 200).unwrap();
+        let (thumb, orig_b) = load_pixels_capped(&path_b, 200).unwrap();
         assert_eq!(orig_b, (400, 300));
-        assert!(thumb.size[0] <= 200 && thumb.size[1] <= 200);
+        let (tw, th) = thumb.size();
+        assert!(tw <= 200 && th <= 200);
 
-        assert_eq!(folder_display_name(&dir), "slidrs_unit_test_imgs");
-        assert_eq!(normalize_folder_key(&dir), normalize_folder_key(&dir.join(".")));
+        assert_eq!(folder_display_name(&dir), "slidrs_rune_unit_test_imgs");
+        assert_eq!(
+            normalize_folder_key(&dir),
+            normalize_folder_key(&dir.join("."))
+        );
 
-        // Test pasted path parsing (quoted, unquoted, multi-line, file URI)
         let quoted = format!("  \"{}\"  \n  '{}'  ", dir.display(), path_a.display());
         let parsed = parse_pasted_paths(&quoted);
         assert_eq!(parsed.len(), 2);
@@ -648,7 +664,10 @@ mod tests {
         let uri = format!("file:///{}", dir.display().to_string().replace('\\', "/"));
         let parsed_uri = parse_pasted_paths(&uri);
         assert_eq!(parsed_uri.len(), 1);
-        assert_eq!(normalize_folder_key(&parsed_uri[0]), normalize_folder_key(&dir));
+        assert_eq!(
+            normalize_folder_key(&parsed_uri[0]),
+            normalize_folder_key(&dir)
+        );
 
         let _ = fs::remove_dir_all(&dir);
     }
