@@ -11,7 +11,7 @@ default = []
 tooling = ["rune/tooling", "rune/cpu-boot", "rune/a11y-tree"]
 
 [dependencies]
-rune = { git = "https://github.com/anomalyco/rune", rev = "72bba9d4468f7faf082686834ffb3fa4ef859294", default-features = false, features = [
+rune = { git = "https://github.com/anomalyco/rune", rev = "ec0f3e3860c2173ff3ccba5252c31725f17052fa", default-features = false, features = [
     "full-runtime",
     "embedded-sans",
     "text-edit",
