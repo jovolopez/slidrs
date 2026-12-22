@@ -2,11 +2,12 @@ use crate::app::{SlidrsApp, SplitAxis};
 use crate::i18n::Language;
 use crate::icons;
 use crate::theme::*;
+use crate::updater::effective_version;
 use crate::widgets::{
     ThumbCardSpec, add_chip_button, bare_icon_button, compact_add_folder_button, folder_chip,
-    menu_language_option, menu_language_row, menu_toggle_row, pill_group, pill_zoom_icon_btn,
-    pill_zoom_label_btn, refresh_icon_button, search_bar, segmented_axis_item, slot_status_item,
-    thumbnail_card, truncate_str,
+    menu_language_option, menu_language_row, menu_toggle_row, menu_update_row, pill_group,
+    pill_zoom_icon_btn, pill_zoom_label_btn, refresh_icon_button, search_bar, segmented_axis_item,
+    slot_status_item, thumbnail_card, truncate_str, update_toolbar_button,
 };
 use rune::{
     Align, Anim, Cursor, Cx, Drag, El, GridTrack, Phase, ScrollSpec, Side, Spring, Tx, col, el,
@@ -64,11 +65,14 @@ impl SlidrsApp {
         let avail_w = (bar_w - caption_w - leading_pad - 10.0).max(0.0);
 
         // Progressive priority hiding so controls NEVER collide with caption buttons (— □ ×)
+        let has_update_btn = self.update_state.show_toolbar_button();
+        let update_extra_w = if has_update_btn { 28.0 } else { 0.0 };
         let show_menu_btn = avail_w >= 66.0;
         let show_axis_pill = avail_w >= 134.0;
         let show_swap_pill = avail_w >= 196.0;
-        let show_right_icons = avail_w >= 250.0;
-        let show_zoom_pill = avail_w >= 346.0;
+        let show_update_btn = has_update_btn && avail_w >= 165.0;
+        let show_right_icons = avail_w >= 250.0 + update_extra_w;
+        let show_zoom_pill = avail_w >= 346.0 + update_extra_w;
 
         let has_images =
             self.slot_a.selected_path.is_some() || self.slot_b.selected_path.is_some();
@@ -225,22 +229,22 @@ impl SlidrsApp {
             );
         }
 
-        if show_right_icons {
-            let fs_icon = if is_fullscreen {
-                &icons::FULLSCREEN_EXIT
-            } else {
-                &icons::FULLSCREEN_ENTER
-            };
-            let fs_tip = if is_fullscreen {
-                t.tip_fullscreen_exit
-            } else {
-                t.tip_fullscreen_enter
-            };
+        if show_right_icons || show_update_btn {
+            let mut right_icons = row().gap(2.0).items_center();
 
-            right_controls = right_controls.child(
-                row()
-                    .gap(2.0)
-                    .items_center()
+            if show_right_icons {
+                let fs_icon = if is_fullscreen {
+                    &icons::FULLSCREEN_EXIT
+                } else {
+                    &icons::FULLSCREEN_ENTER
+                };
+                let fs_tip = if is_fullscreen {
+                    t.tip_fullscreen_exit
+                } else {
+                    t.tip_fullscreen_enter
+                };
+
+                right_icons = right_icons
                     .child(
                         bare_icon_button(
                             "labels-btn",
@@ -269,8 +273,16 @@ impl SlidrsApp {
                         .on_press(move |_: &mut SlidrsApp, tx: &mut Tx| {
                             tx.set_full_screen(!is_fullscreen);
                         }),
-                    ),
-            );
+                    );
+            }
+
+            if show_update_btn
+                && let Some(btn) = update_toolbar_button(&self.update_state, t)
+            {
+                right_icons = right_icons.child(btn);
+            }
+
+            right_controls = right_controls.child(right_icons);
         }
 
         let mut bar = row()
@@ -314,29 +326,13 @@ impl SlidrsApp {
                     .gap(5.0)
                     .child(icon(&icons::APP_LOGO, 13.0).a11y_hidden())
                     .child(centered_text(
-                        text("slidrs v0.1"),
+                        text(format!("slidrs v{}", effective_version())),
                         font_regular(11.5),
                         color_text_secondary(),
                     )),
             );
 
-        let updates_row = row()
-            .w_full()
-            .h(26.0)
-            .px(8.0)
-            .items_center()
-            .justify_between()
-            .help(t.menu_not_implemented)
-            .child(centered_text(
-                text(t.menu_check_updates),
-                font_regular(12.0),
-                rgb(98, 98, 106),
-            ))
-            .child(centered_text(
-                text(t.menu_coming_soon),
-                font_regular(10.0),
-                rgb(86, 86, 94),
-            ));
+        let updates_row = menu_update_row(&self.update_state, self.update_check_on_cooldown(), t);
 
         let sep = || {
             el().w_full()

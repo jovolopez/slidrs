@@ -24,13 +24,31 @@ pub(super) const STRINGS: Strings = Strings {
     // Menu popup
     menu_version: "Version",
     menu_check_updates: "Check for updates",
-    menu_coming_soon: "Soon",
-    menu_not_implemented: "Not yet implemented",
+    menu_checking_updates: "Checking...",
+    menu_up_to_date: "Up to date",
+    menu_download_update: "Download update",
+    menu_downloading_update: "Downloading...",
+    menu_restart_to_update: "Restart to update",
+    menu_update_retry: "Retry",
     menu_auto_hide_bars: "Auto-hide bars",
     menu_remember_window: "Remember window size",
     menu_remember_folders: "Remember folders",
     menu_remember_images: "Remember images",
     menu_language: "Language",
+
+    // Updater tooltips & errors
+    tip_update_available_prefix: "Update available",
+    tip_update_click_download: "Click to download",
+    tip_update_downloading_prefix: "Downloading",
+    tip_update_ready_word: "ready",
+    tip_update_click_restart: "Click to restart and update",
+    tip_update_failed_prefix: "Update failed",
+    tip_update_click_retry: "Click to retry",
+    err_update_network_prefix: "Could not check updates",
+    err_update_download_prefix: "Failed to download update",
+    err_update_checksum: "Downloaded file checksum mismatch",
+    err_update_no_asset: "No build available for this platform",
+    err_update_install_prefix: "Could not install update",
 
     // Sidebar / Library
     sidebar_library: "LIBRARY",

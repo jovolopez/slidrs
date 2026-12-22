@@ -3,6 +3,7 @@ use crate::i18n::Strings;
 use crate::icons;
 use crate::loader::{Slot, format_file_size};
 use crate::theme::*;
+use crate::updater::UpdateState;
 use rune::{
     Anim, Color, Cursor, El, Icon, SurfaceFit, TextEdit, Tx, col, el, icon, row, text, text_input,
 };
@@ -61,6 +62,296 @@ pub(crate) fn bare_icon_button(
             .hover_fill(color_bg_card_hover().alpha(0.55));
     }
     btn
+}
+
+/// Compact toolbar button shown only when a GitHub update is available, downloading,
+/// ready to restart, or failed to download.
+pub(crate) fn update_toolbar_button(state: &UpdateState, t: &Strings) -> Option<El> {
+    match state {
+        UpdateState::Available(release) => {
+            let tip = t.tip_update_available(&release.tag);
+            Some(
+                el()
+                    .key("update-btn")
+                    .role("button")
+                    .label(tip.clone())
+                    .help(tip)
+                    .size(24.0, 26.0)
+                    .radius(RADIUS_CONTROL)
+                    .fill(rgba(224, 160, 56, 22))
+                    .hover_group()
+                    .hover_fill(rgba(224, 160, 56, 46))
+                    .cursor(Cursor::Pointer)
+                    .center()
+                    .on_press(|s: &mut SlidrsApp| s.start_update_download())
+                    .child(
+                        icon(&icons::DOWNLOAD, 14.5)
+                            .color(color_accent_b())
+                            .group_color(color_text_primary())
+                            .a11y_hidden(),
+                    ),
+            )
+        }
+        UpdateState::Downloading { release, .. } => {
+            let tip = t.tip_update_downloading(&release.tag, state.download_percent());
+            let fill_w = match state.download_fraction() {
+                Some(frac) => (18.0 * frac).max(2.0),
+                None => 6.0,
+            };
+            let track = el()
+                .pin(Some(3.0), None, Some(3.0), Some(2.5))
+                .h(2.0)
+                .radius(1.0)
+                .fill(rgba(224, 160, 56, 52))
+                .child(
+                    el()
+                        .w(fill_w)
+                        .h(2.0)
+                        .radius(1.0)
+                        .fill(color_accent_b()),
+                );
+            Some(
+                el()
+                    .key("update-btn")
+                    .role("button")
+                    .label(tip.clone())
+                    .help(tip)
+                    .size(24.0, 26.0)
+                    .radius(RADIUS_CONTROL)
+                    .fill(rgba(224, 160, 56, 16))
+                    .center()
+                    .child(
+                        icon(&icons::DOWNLOAD, 13.5)
+                            .color(color_accent_b().alpha(0.75))
+                            .offset(0.0, -1.5)
+                            .a11y_hidden(),
+                    )
+                    .child(track),
+            )
+        }
+        UpdateState::ReadyToRestart { release, .. } => {
+            let tip = t.tip_update_ready(&release.tag);
+            Some(
+                el()
+                    .key("update-btn")
+                    .role("button")
+                    .label(tip.clone())
+                    .help(tip)
+                    .size(24.0, 26.0)
+                    .radius(RADIUS_CONTROL)
+                    .fill(rgba(224, 160, 56, 36))
+                    .border(1.0, rgba(224, 160, 56, 110))
+                    .hover_group()
+                    .hover_fill(rgba(224, 160, 56, 62))
+                    .cursor(Cursor::Pointer)
+                    .center()
+                    .on_press(|s: &mut SlidrsApp, tx: &mut Tx| {
+                        s.apply_update_and_restart(tx);
+                    })
+                    .child(
+                        icon(&icons::REFRESH, 14.5)
+                            .color(color_accent_b())
+                            .group_color(color_text_primary())
+                            .a11y_hidden(),
+                    ),
+            )
+        }
+        UpdateState::Failed {
+            release: Some(_),
+            error,
+        } => {
+            let tip = t.tip_update_failed(&error.message(t));
+            Some(
+                el()
+                    .key("update-btn")
+                    .role("button")
+                    .label(tip.clone())
+                    .help(tip)
+                    .size(24.0, 26.0)
+                    .radius(RADIUS_CONTROL)
+                    .fill(rgba(248, 113, 113, 22))
+                    .hover_group()
+                    .hover_fill(rgba(248, 113, 113, 46))
+                    .cursor(Cursor::Pointer)
+                    .center()
+                    .on_press(|s: &mut SlidrsApp| s.start_update_download())
+                    .child(
+                        icon(&icons::DOWNLOAD, 14.5)
+                            .color(color_danger())
+                            .group_color(color_text_primary())
+                            .a11y_hidden(),
+                    ),
+            )
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn menu_update_row(state: &UpdateState, on_cooldown: bool, t: &Strings) -> El {
+    let base = || {
+        row()
+            .key("menu-update-row")
+            .w_full()
+            .h(26.0)
+            .px(8.0)
+            .items_center()
+            .justify_between()
+            .gap(12.0)
+            .radius(RADIUS_CONTROL)
+    };
+
+    match state {
+        UpdateState::Idle => base()
+            .role("button")
+            .label(t.menu_check_updates)
+            .cursor(Cursor::Pointer)
+            .hover_group()
+            .hover_fill(color_bg_card_hover())
+            .hover_motion(Anim::INSTANT, Anim::INSTANT)
+            .on_press(|s: &mut SlidrsApp| s.start_update_check(false))
+            .child(centered_text(
+                text(t.menu_check_updates),
+                font_regular(12.0),
+                color_text_primary(),
+            )),
+        UpdateState::Checking { .. } => base()
+            .child(centered_text(
+                text(t.menu_check_updates),
+                font_regular(12.0),
+                color_text_secondary(),
+            ))
+            .child(centered_text(
+                text(t.menu_checking_updates),
+                font_regular(10.5),
+                color_text_muted(),
+            )),
+        UpdateState::UpToDate => {
+            let mut row_el = base()
+                .child(centered_text(
+                    text(t.menu_check_updates),
+                    font_regular(12.0),
+                    if on_cooldown {
+                        color_text_secondary()
+                    } else {
+                        color_text_primary()
+                    },
+                ))
+                .child(centered_text(
+                    text(t.menu_up_to_date),
+                    font_regular(10.5),
+                    color_text_muted(),
+                ));
+            if !on_cooldown {
+                row_el = row_el
+                    .role("button")
+                    .label(t.menu_check_updates)
+                    .cursor(Cursor::Pointer)
+                    .hover_group()
+                    .hover_fill(color_bg_card_hover())
+                    .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                    .on_press(|s: &mut SlidrsApp| s.start_update_check(false));
+            }
+            row_el
+        }
+        UpdateState::Available(release) => base()
+            .role("button")
+            .label(t.menu_download_update)
+            .help(t.tip_update_available(&release.tag))
+            .cursor(Cursor::Pointer)
+            .hover_group()
+            .hover_fill(color_bg_card_hover())
+            .hover_motion(Anim::INSTANT, Anim::INSTANT)
+            .on_press(|s: &mut SlidrsApp| {
+                s.start_update_download();
+                s.menu_open = false;
+                s.language_picker_open = false;
+            })
+            .child(centered_text(
+                text(t.menu_download_update),
+                font_regular(12.0),
+                color_accent_b(),
+            ))
+            .child(centered_text(
+                text(release.tag.clone()),
+                font_medium(10.5),
+                color_accent_b(),
+            )),
+        UpdateState::Downloading { release, .. } => {
+            let pct = state
+                .download_percent()
+                .map(|p| format!("{p}%"))
+                .unwrap_or_else(|| "...".to_string());
+            base()
+                .help(t.tip_update_downloading(&release.tag, state.download_percent()))
+                .child(centered_text(
+                    text(t.menu_downloading_update),
+                    font_regular(12.0),
+                    color_text_secondary(),
+                ))
+                .child(centered_text(
+                    text(pct),
+                    font_medium(10.5),
+                    color_accent_b(),
+                ))
+        }
+        UpdateState::ReadyToRestart { release, .. } => base()
+            .role("button")
+            .label(t.menu_restart_to_update)
+            .help(t.tip_update_ready(&release.tag))
+            .cursor(Cursor::Pointer)
+            .hover_group()
+            .hover_fill(color_bg_card_hover())
+            .hover_motion(Anim::INSTANT, Anim::INSTANT)
+            .on_press(|s: &mut SlidrsApp, tx: &mut Tx| {
+                s.apply_update_and_restart(tx);
+            })
+            .child(centered_text(
+                text(t.menu_restart_to_update),
+                font_medium(12.0),
+                color_accent_b(),
+            ))
+            .child(centered_text(
+                text(release.tag.clone()),
+                font_medium(10.5),
+                color_accent_b(),
+            )),
+        UpdateState::Failed { release, error } => {
+            let err_msg = error.message(t);
+            let has_release = release.is_some();
+            let label = if has_release {
+                t.menu_download_update
+            } else {
+                t.menu_check_updates
+            };
+            base()
+                .role("button")
+                .label(label)
+                .help(err_msg)
+                .cursor(Cursor::Pointer)
+                .hover_group()
+                .hover_fill(color_bg_card_hover())
+                .hover_motion(Anim::INSTANT, Anim::INSTANT)
+                .on_press(move |s: &mut SlidrsApp| {
+                    if has_release {
+                        s.start_update_download();
+                        s.menu_open = false;
+                        s.language_picker_open = false;
+                    } else {
+                        s.start_update_check(false);
+                    }
+                })
+                .child(centered_text(
+                    text(label),
+                    font_regular(12.0),
+                    color_text_primary(),
+                ))
+                .child(centered_text(
+                    text(t.menu_update_retry),
+                    font_regular(10.5),
+                    color_danger(),
+                ))
+        }
+    }
 }
 
 pub(crate) fn segmented_axis_item(

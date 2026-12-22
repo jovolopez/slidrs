@@ -100,13 +100,31 @@ pub struct Strings {
     // Menu popup
     pub menu_version: &'static str,
     pub menu_check_updates: &'static str,
-    pub menu_coming_soon: &'static str,
-    pub menu_not_implemented: &'static str,
+    pub menu_checking_updates: &'static str,
+    pub menu_up_to_date: &'static str,
+    pub menu_download_update: &'static str,
+    pub menu_downloading_update: &'static str,
+    pub menu_restart_to_update: &'static str,
+    pub menu_update_retry: &'static str,
     pub menu_auto_hide_bars: &'static str,
     pub menu_remember_window: &'static str,
     pub menu_remember_folders: &'static str,
     pub menu_remember_images: &'static str,
     pub menu_language: &'static str,
+
+    // Updater tooltips & errors
+    pub tip_update_available_prefix: &'static str,
+    pub tip_update_click_download: &'static str,
+    pub tip_update_downloading_prefix: &'static str,
+    pub tip_update_ready_word: &'static str,
+    pub tip_update_click_restart: &'static str,
+    pub tip_update_failed_prefix: &'static str,
+    pub tip_update_click_retry: &'static str,
+    pub err_update_network_prefix: &'static str,
+    pub err_update_download_prefix: &'static str,
+    pub err_update_checksum: &'static str,
+    pub err_update_no_asset: &'static str,
+    pub err_update_install_prefix: &'static str,
 
     // Sidebar / Library
     pub sidebar_library: &'static str,
@@ -193,6 +211,46 @@ impl Strings {
     pub fn err_decode_image(&self, detail: &str) -> String {
         format!("{}: {detail}", self.err_decode_image_prefix)
     }
+
+    pub fn tip_update_available(&self, version: &str) -> String {
+        format!(
+            "{}: {version} — {}",
+            self.tip_update_available_prefix, self.tip_update_click_download
+        )
+    }
+
+    pub fn tip_update_downloading(&self, version: &str, percent: Option<u8>) -> String {
+        match percent {
+            Some(pct) => format!("{} {version} ({pct}%)...", self.tip_update_downloading_prefix),
+            None => format!("{} {version}...", self.tip_update_downloading_prefix),
+        }
+    }
+
+    pub fn tip_update_ready(&self, version: &str) -> String {
+        format!(
+            "{version} {} — {}",
+            self.tip_update_ready_word, self.tip_update_click_restart
+        )
+    }
+
+    pub fn tip_update_failed(&self, detail: &str) -> String {
+        format!(
+            "{}: {detail}\n{}",
+            self.tip_update_failed_prefix, self.tip_update_click_retry
+        )
+    }
+
+    pub fn err_update_network(&self, detail: &str) -> String {
+        format!("{}: {detail}", self.err_update_network_prefix)
+    }
+
+    pub fn err_update_download(&self, detail: &str) -> String {
+        format!("{}: {detail}", self.err_update_download_prefix)
+    }
+
+    pub fn err_update_install(&self, detail: &str) -> String {
+        format!("{}: {detail}", self.err_update_install_prefix)
+    }
 }
 
 #[cfg(test)]
@@ -251,13 +309,29 @@ mod tests {
                 s.tip_fullscreen_exit,
                 s.menu_version,
                 s.menu_check_updates,
-                s.menu_coming_soon,
-                s.menu_not_implemented,
+                s.menu_checking_updates,
+                s.menu_up_to_date,
+                s.menu_download_update,
+                s.menu_downloading_update,
+                s.menu_restart_to_update,
+                s.menu_update_retry,
                 s.menu_auto_hide_bars,
                 s.menu_remember_window,
                 s.menu_remember_folders,
                 s.menu_remember_images,
                 s.menu_language,
+                s.tip_update_available_prefix,
+                s.tip_update_click_download,
+                s.tip_update_downloading_prefix,
+                s.tip_update_ready_word,
+                s.tip_update_click_restart,
+                s.tip_update_failed_prefix,
+                s.tip_update_click_retry,
+                s.err_update_network_prefix,
+                s.err_update_download_prefix,
+                s.err_update_checksum,
+                s.err_update_no_asset,
+                s.err_update_install_prefix,
                 s.sidebar_library,
                 s.btn_open,
                 s.tip_add_folder_shortcut,
