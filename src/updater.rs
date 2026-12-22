@@ -231,11 +231,13 @@ fn build_tls_config() -> TlsConfig {
     }
     #[cfg(not(windows))]
     {
+        // Intentionally use `ring` on Linux to avoid pulling `aws-lc-rs` / CMake into
+        // portable release builds.
+        #[allow(deprecated)]
+        let crypto_provider = rustls::crypto::ring::default_provider();
         TlsConfig::builder()
             .provider(TlsProvider::Rustls)
-            .unversioned_rustls_crypto_provider(Arc::new(
-                rustls::crypto::ring::default_provider(),
-            ))
+            .unversioned_rustls_crypto_provider(Arc::new(crypto_provider))
             .root_certs(RootCerts::WebPki)
             .build()
     }
