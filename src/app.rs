@@ -6,6 +6,7 @@ use crate::loader::{
     read_clipboard_paths_os, scan_folder_images,
 };
 use crate::theme::*;
+use crate::updater::{self, UpdateEvent, UpdateState, Updater};
 use rune::{
     ClipboardContent, Color, Cx, El, FileDialogOptions, Key, KeyEvent, Label, Pixels, TextEdit,
     Titlebar, Tx, WindowPlacement, col, el, row, text,
@@ -100,8 +101,13 @@ pub(crate) enum CanvasDragMode {
     Pan,
 }
 
+const UPDATE_CHECK_COOLDOWN: Duration = Duration::from_secs(30);
+
 pub struct SlidrsApp {
     pub(crate) loader: ImageLoader,
+    pub(crate) updater: Updater,
+    pub(crate) update_state: UpdateState,
+    pub(crate) last_update_check: Option<Instant>,
     pub(crate) checker_pixels: Pixels,
     pub(crate) folders: Vec<LibraryFolder>,
     pub(crate) next_folder_color: usize,
@@ -154,6 +160,7 @@ pub struct SlidrsApp {
 impl SlidrsApp {
     pub fn new(initial_args: Vec<PathBuf>, cfg: AppConfig, headless: bool) -> Self {
         let loader = ImageLoader::new();
+        let updater = Updater::new();
         let checker_pixels = build_checkerboard_pixels();
         let saved_folders = cfg.saved_folders;
         let saved_slot_a = cfg.saved_slot_a;
@@ -175,6 +182,9 @@ impl SlidrsApp {
 
         let mut app = Self {
             loader,
+            updater,
+            update_state: UpdateState::Idle,
+            last_update_check: None,
             checker_pixels,
             folders: Vec::new(),
             next_folder_color: 0,
@@ -699,12 +709,138 @@ impl SlidrsApp {
         self.assign_slot(slot, next_path);
     }
 
+    pub(crate) fn update_check_on_cooldown(&self) -> bool {
+        matches!(self.update_state, UpdateState::UpToDate)
+            && self
+                .last_update_check
+                .is_some_and(|t| t.elapsed() < UPDATE_CHECK_COOLDOWN)
+    }
+
+    pub(crate) fn start_update_check(&mut self, silent: bool) {
+        if matches!(
+            self.update_state,
+            UpdateState::Checking { .. }
+                | UpdateState::Downloading { .. }
+                | UpdateState::ReadyToRestart { .. }
+        ) {
+            return;
+        }
+        if !silent && self.update_check_on_cooldown() {
+            return;
+        }
+        self.update_state = UpdateState::Checking { silent };
+        let delay = if silent {
+            Duration::from_millis(1200)
+        } else {
+            Duration::ZERO
+        };
+        self.updater.check_for_updates(silent, delay);
+    }
+
+    pub(crate) fn start_update_download(&mut self) {
+        let release = match &self.update_state {
+            UpdateState::Available(r) => r.clone(),
+            UpdateState::Failed {
+                release: Some(r), ..
+            } => r.clone(),
+            _ => return,
+        };
+        let total = (release.asset_size > 0).then_some(release.asset_size);
+        self.update_state = UpdateState::Downloading {
+            release: release.clone(),
+            downloaded: 0,
+            total,
+        };
+        self.updater.start_download(release);
+    }
+
+    pub(crate) fn apply_update_and_restart(&mut self, tx: &mut Tx) {
+        let (release, staged_path) = match &self.update_state {
+            UpdateState::ReadyToRestart {
+                release,
+                staged_path,
+            } => (release.clone(), staged_path.clone()),
+            _ => return,
+        };
+        self.save_config();
+        match updater::apply_update_and_spawn(&staged_path) {
+            Ok(()) => {
+                tx.quit();
+            }
+            Err(error) => {
+                self.update_state = UpdateState::Failed {
+                    release: Some(release),
+                    error,
+                };
+            }
+        }
+    }
+
     pub(crate) fn process_worker_events(&mut self) -> bool {
+        let mut changed = false;
+
+        for event in self.updater.poll_events() {
+            match event {
+                UpdateEvent::CheckUpToDate => {
+                    self.update_state = UpdateState::UpToDate;
+                    self.last_update_check = Some(Instant::now());
+                    changed = true;
+                }
+                UpdateEvent::CheckAvailable(release) => {
+                    self.update_state = UpdateState::Available(release);
+                    self.last_update_check = Some(Instant::now());
+                    changed = true;
+                }
+                UpdateEvent::CheckFailed { error, silent } => {
+                    self.last_update_check = None;
+                    self.update_state = if silent {
+                        UpdateState::Idle
+                    } else {
+                        UpdateState::Failed {
+                            release: None,
+                            error,
+                        }
+                    };
+                    changed = true;
+                }
+                UpdateEvent::DownloadProgress { downloaded, total } => {
+                    if let UpdateState::Downloading {
+                        downloaded: cur,
+                        total: cur_total,
+                        ..
+                    } = &mut self.update_state
+                    {
+                        *cur = downloaded;
+                        if total.is_some() {
+                            *cur_total = total;
+                        }
+                        changed = true;
+                    }
+                }
+                UpdateEvent::DownloadReady {
+                    release,
+                    staged_path,
+                } => {
+                    self.update_state = UpdateState::ReadyToRestart {
+                        release,
+                        staged_path,
+                    };
+                    changed = true;
+                }
+                UpdateEvent::DownloadFailed { release, error } => {
+                    self.update_state = UpdateState::Failed {
+                        release: Some(release),
+                        error,
+                    };
+                    changed = true;
+                }
+            }
+        }
+
         let events = self.loader.poll_events();
         if events.is_empty() {
-            return false;
+            return changed;
         }
-        let mut changed = false;
         for event in events {
             match event {
                 WorkerEvent::ThumbnailReady {

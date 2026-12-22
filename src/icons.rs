@@ -20,6 +20,7 @@ pub static FULLSCREEN_EXIT: Icon =
     Icon::svg("fullscreen-exit", include_str!("../assets/icons/fullscreen-exit.svg"));
 pub static FOLDER: Icon = Icon::svg("folder", include_str!("../assets/icons/folder.svg"));
 pub static REFRESH: Icon = Icon::svg("refresh", include_str!("../assets/icons/refresh.svg"));
+pub static DOWNLOAD: Icon = Icon::svg("download", include_str!("../assets/icons/download.svg"));
 pub static SEARCH: Icon = Icon::svg("search", include_str!("../assets/icons/search.svg"));
 pub static CLOSE: Icon = Icon::svg("close", include_str!("../assets/icons/close.svg"));
 pub static CHEVRON_RIGHT: Icon =

@@ -8,10 +8,13 @@ mod icons;
 mod loader;
 mod theme;
 mod ui_bars;
+mod updater;
 mod widgets;
 
 #[cfg(feature = "tooling")]
 use app::SplitAxis;
+#[cfg(feature = "tooling")]
+use updater::{ReleaseInfo, UpdateState};
 use app::{SlidrsApp, normalize_cli_paths, view};
 use config::AppConfig;
 use rune::{App, AppSpec, ColorScheme, ResizeSync, Titlebar, Tx, WindowPlacement};
@@ -23,6 +26,7 @@ fn main() {
     let headless = rune::is_headless();
     if !headless {
         let _ = rune::set_app_icon(APP_ICON_PNG.to_vec());
+        updater::cleanup_old_binary();
     }
 
     let saved_config = if headless {
@@ -59,7 +63,11 @@ fn main() {
     let spec = AppSpec::<SlidrsApp> {
         min_size: Some((320.0, 240.0)),
         setup: Some(|s, waker| {
-            s.loader.attach_waker(waker);
+            s.loader.attach_waker(waker.clone());
+            s.updater.attach_waker(waker);
+            if !s.is_headless_scene {
+                s.start_update_check(true);
+            }
         }),
         poll: Some(|s, _clock, _tx| s.process_worker_events()),
         on_key: Some(|s, ev, tx| s.handle_key(ev, tx)),
@@ -93,6 +101,43 @@ fn main() {
                 s.top_bar_revealed = true;
                 s.bottom_bar_revealed = true;
                 s.show_labels = true;
+            }),
+            ("update-available", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.update_state = UpdateState::Available(ReleaseInfo {
+                    tag: "v0.3.0".into(),
+                    asset_name: "slidrs-v0.3.0-windows-x64.exe".into(),
+                    download_url: String::new(),
+                    asset_size: 16_000_000,
+                    checksums_url: None,
+                });
+            }),
+            ("update-downloading", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.update_state = UpdateState::Downloading {
+                    release: ReleaseInfo {
+                        tag: "v0.3.0".into(),
+                        asset_name: "slidrs-v0.3.0-windows-x64.exe".into(),
+                        download_url: String::new(),
+                        asset_size: 16_000_000,
+                        checksums_url: None,
+                    },
+                    downloaded: 10_400_000,
+                    total: Some(16_000_000),
+                };
+            }),
+            ("update-ready", |s: &mut SlidrsApp| {
+                s.seed_demo_scene();
+                s.update_state = UpdateState::ReadyToRestart {
+                    release: ReleaseInfo {
+                        tag: "v0.3.0".into(),
+                        asset_name: "slidrs-v0.3.0-windows-x64.exe".into(),
+                        download_url: String::new(),
+                        asset_size: 16_000_000,
+                        checksums_url: None,
+                    },
+                    staged_path: std::path::PathBuf::from("slidrs-v0.3.0.exe"),
+                };
             }),
         ],
         ..AppSpec::new("slidrs", initial_size, SlidrsApp::default_headless, view)

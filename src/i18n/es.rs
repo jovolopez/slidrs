@@ -24,13 +24,31 @@ pub(super) const STRINGS: Strings = Strings {
     // Menu popup
     menu_version: "Versión",
     menu_check_updates: "Buscar actualizaciones",
-    menu_coming_soon: "Pronto",
-    menu_not_implemented: "Aún no desarrollado",
+    menu_checking_updates: "Buscando...",
+    menu_up_to_date: "Al día",
+    menu_download_update: "Descargar actualización",
+    menu_downloading_update: "Descargando...",
+    menu_restart_to_update: "Reiniciar para actualizar",
+    menu_update_retry: "Reintentar",
     menu_auto_hide_bars: "Ocultar barras automáticamente",
     menu_remember_window: "Recordar tamaño de ventana",
     menu_remember_folders: "Recordar carpetas",
     menu_remember_images: "Recordar imágenes",
     menu_language: "Idioma",
+
+    // Updater tooltips & errors
+    tip_update_available_prefix: "Actualización disponible",
+    tip_update_click_download: "Clic para descargar",
+    tip_update_downloading_prefix: "Descargando",
+    tip_update_ready_word: "lista",
+    tip_update_click_restart: "Clic para reiniciar y actualizar",
+    tip_update_failed_prefix: "Error al actualizar",
+    tip_update_click_retry: "Clic para reintentar",
+    err_update_network_prefix: "No se pudo buscar actualizaciones",
+    err_update_download_prefix: "Error al descargar actualización",
+    err_update_checksum: "El archivo descargado no coincide con SHA-256",
+    err_update_no_asset: "No hay versión disponible para esta plataforma",
+    err_update_install_prefix: "No se pudo instalar la actualización",
 
     // Sidebar / Library
     sidebar_library: "LIBRERÍA",
